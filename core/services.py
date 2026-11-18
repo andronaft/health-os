@@ -13,6 +13,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
+from core.health_summary import read_unverifiable_approved
 from core.normalize import (
     canonicalize,
     canonicalize_unit,
@@ -604,10 +605,13 @@ def ingest_observation(
             critical = evaluate(nr.type_code, nr.value_canonical, nr.canonical_unit, thresholds)
     # fail-safe: a critical-watch analyte whose unit we can't convert must not pass silently
     # (unless the unit says it isn't that analyte at all — then it's stored unmapped)
+    watched = any(t.type_code == nr.type_code for t in thresholds)
     unit_unverified = (critical is None and value is not None and nr.conversion_missing
-                       and not nr.dimension_mismatch
-                       and any(t.type_code == nr.type_code for t in thresholds))
-    critical_unverified = unit_unverified or limit_unverified
+                       and not nr.dimension_mismatch and watched)
+    # the unit says "not this analyte", but the name says a critical-watch one: the row goes in
+    # unmapped, and a misread unit spelling must still not hide a critical value
+    mismatch_unverified = value is not None and nr.dimension_mismatch and watched
+    critical_unverified = unit_unverified or limit_unverified or mismatch_unverified
     unmapped = nr.type_id is None or nr.dimension_mismatch
 
     needs_review = False
@@ -638,6 +642,13 @@ def ingest_observation(
         if alerter is not None:
             alerter("Health OS — verify a value",
                     f"{nr.type_code} {value} {unit}: unit not recognized, critical check impossible")
+    if mismatch_unverified:
+        notes.append(f"CRITICAL CHECK IMPOSSIBLE — “{raw_name}” reads as {nr.type_code}, but the "
+                     f"unit “{unit}” doesn't fit it; compare the value with the form now")
+        if alerter is not None:
+            alerter("Health OS — verify a value",
+                    f"{nr.type_code}? {value} {unit}: unit doesn't fit the marker, "
+                    f"critical check impossible")
     if limit_unverified:
         needs_review, effective_status = True, "pending"
         notes.append(f"CRITICAL CHECK IMPOSSIBLE — the form gives only a limit "
@@ -940,13 +951,45 @@ def approve_staged(conn, user_id: str, source_id: str, *,
 
     Numeric rows without a canonical value (unit gate failed) would drop out of trends and
     analytics for good (#11), so they block the approval unless explicitly allowed.
+
+    A source with nothing pending (approved already, or never staged — a manual entry) is an
+    error, not "approved_observations: 0": a model reading 0 as success tells the user it's done.
+    Approved values the critical check couldn't settle (only a limit on the form, or no canonical
+    value) are returned in unverifiable_approved — approval is not a check of them.
     """
+    try:
+        uuid.UUID(str(source_id))
+    except ValueError:
+        return {"error": "source not found", "source_id": source_id}
     src = conn.execute(
         text("SELECT id FROM ingestion_sources WHERE id=:sid AND user_id=:u"),
         {"sid": source_id, "u": user_id},
     ).first()
     if not src:
         return {"error": "source not found", "source_id": source_id}
+    n_pending = conn.execute(
+        text("""SELECT count(*) FILTER (WHERE type_id IS NOT NULL) FROM observations
+                WHERE source_id=:sid AND user_id=:u AND review_status='pending'
+                  AND deleted_at IS NULL"""),
+        {"sid": source_id, "u": user_id},
+    ).scalar()
+    unmapped = conn.execute(
+        text(
+            """SELECT id, raw_name FROM observations
+               WHERE source_id=:sid AND user_id=:u AND review_status='pending'
+                 AND deleted_at IS NULL AND type_id IS NULL"""
+        ),
+        {"sid": source_id, "u": user_id},
+    ).all()
+    if not n_pending:
+        out = {"error": "nothing to approve: this source has no pending values — it was approved "
+                        "already, or it isn't a staged panel", "source_id": source_id}
+        if unmapped:
+            out["error"] = ("nothing to approve: only unmapped rows are pending — "
+                            "map_pending_observation each, then approve again")
+            out["left_pending_unmapped"] = [{"observation_id": str(i), "raw_name": rn}
+                                            for i, rn in unmapped]
+        return out
     missing = conn.execute(
         text(
             """SELECT ot.code, o.value_numeric, o.unit
@@ -974,14 +1017,6 @@ def approve_staged(conn, user_id: str, source_id: str, *,
         ),
         {"sid": source_id, "u": user_id},
     ).rowcount
-    unmapped = conn.execute(
-        text(
-            """SELECT id, raw_name FROM observations
-               WHERE source_id=:sid AND user_id=:u AND review_status='pending'
-                 AND deleted_at IS NULL AND type_id IS NULL"""
-        ),
-        {"sid": source_id, "u": user_id},
-    ).all()
     if not unmapped:
         conn.execute(
             text("UPDATE ingestion_sources SET review_status='approved', reviewed_by='human', "
@@ -996,6 +1031,15 @@ def approve_staged(conn, user_id: str, source_id: str, *,
                                         for i, rn in unmapped]
         out["hint"] = ("Unmapped rows stay pending: map_pending_observation each, then approve "
                        "this source again.")
+    unverifiable = read_unverifiable_approved(conn, user_id, source_id=source_id)
+    if unverifiable:
+        out["unverifiable_approved"] = [
+            {k: u[k] for k in ("observation_id", "code", "value", "comparator", "unit", "why")}
+            for u in unverifiable]
+        out["warning"] = (f"{len(unverifiable)} approved value(s) could NOT be checked against "
+                          "critical thresholds (only a limit on the form, or a unit that couldn't "
+                          "be converted) — tell the user to compare them with the form now. They "
+                          "stay listed in the health summary and the weekly report.")
     return out
 
 
@@ -1029,7 +1073,7 @@ def map_pending_observation(conn, user_id: str, observation_id: str, type_code: 
         return {"error": f"unknown type_code “{type_code}” — look it up in observation_types"}
 
     value = float(row["value_numeric"]) if row["value_numeric"] is not None else None
-    unit = canonicalize_unit(row["unit"])
+    unit = canonicalize_unit(row["unit"], t["canonical_unit"])
     if value is not None and units_incompatible(unit, t["canonical_unit"]):
         return {"error": f"unit “{row['unit']}” can't belong to {type_code} "
                          f"({t['canonical_unit']}) — pick a type with a matching unit"}
