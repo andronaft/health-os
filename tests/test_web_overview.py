@@ -138,6 +138,10 @@ def test_the_demo_markers_add_up(demo, get):
     assert rows["ldl"]["ref_max"] == 3.0
     assert rows["ldl"]["name"] == "LDL cholesterol"  # the English name, not name_uk
     assert rows["ldl"]["category"] == "lab"  # the page links it to its Labs page
+    # out of range since when, and whether a newer value waits (q.open_results)
+    assert rows["ldl"]["streak"] >= 1 and rows["ldl"]["since"] is not None
+    assert rows["ldl"]["newer_pending"] is False
+    assert rows["vitamin_d"]["newer_pending"] is True  # the demo's newer vitamin D is pending
 
 
 # ---- pending values never look like facts --------------------------------------------------------

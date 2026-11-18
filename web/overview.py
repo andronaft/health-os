@@ -99,6 +99,15 @@ def _marker_row(m: dict, names: dict) -> dict:
             "ref_max": _number(m["ref_max"]), "status": m["status"], "at": m["effective_at"]}
 
 
+def _out_row(m: dict, names: dict, still_open: dict | None) -> dict:
+    """An out-of-range marker, and for a lab one since when it has been out of range in a row and
+    whether a newer value of it waits for review (q.open_results)."""
+    return {**_marker_row(m, names),
+            "since": still_open["since"] if still_open else None,
+            "streak": still_open["streak"] if still_open else None,
+            "newer_pending": bool(still_open and still_open["newer_pending"])}
+
+
 def _pending_row(p, names: dict) -> dict:
     return {"code": p["code"], "name": names.get(p["code"]) or p["raw_name"] or p["code"],
             "raw_name": p["raw_name"], "value": _number(p["value_numeric"]),
@@ -149,6 +158,7 @@ def overview(conn, lang: str = "en") -> dict:
     prof = facts["profile"]
     in_range = sum(m["status"] == "normal" for m in markers)
     out_of_range = [m for m in markers if m["status"] in ("low", "high")]
+    still_open = {r["type_code"]: r for r in q.open_results(conn, uid)["open"]}
     n_critical = sum(m["status"] == "critical" for m in markers)
     pending = facts["pending"]
     ordered = sorted(pending, key=lambda p: (not is_alarming(p), not p["unmapped"]))
@@ -189,7 +199,8 @@ def overview(conn, lang: str = "en") -> dict:
             "pending": {"total": len(pending),
                         "unmapped": sum(bool(p["unmapped"]) for p in pending),
                         "rows": [_pending_row(p, names) for p in ordered[:PENDING_ROWS]]},
-            "out_of_range": [_marker_row(m, names) for m in out_of_range],
+            "out_of_range": [_out_row(m, names, still_open.get(m["type_code"]))
+                             for m in out_of_range],
             "screening": _screening(conn, uid),
             "not_checked": {
                 "months": STALE_MONTHS,

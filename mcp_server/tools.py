@@ -184,6 +184,25 @@ def get_trend(type_code: str, days: int = 1825) -> str:
         return json.dumps(q.trend(conn, uid, type_code, days), ensure_ascii=False)
 
 
+def get_open_results(days: int = MAX_DAYS) -> str:
+    """Lab markers whose latest approved value is out of range, with nothing approved since."""
+    with engine.connect() as conn:
+        uid = _user_id(conn)
+        if not uid:
+            return _no_user_error()
+        out = q.open_results(conn, uid, days)
+    rows = [{k: v for k, v in r.items() if k != "newer_pending"}
+            | {"newer_result_awaiting_review": r["newer_pending"]} for r in out["open"]]
+    return json.dumps({
+        "open": rows,
+        "lab_markers_seen": out["lab_markers_seen"],
+        "note": ("Each marker's latest APPROVED value is out of range and nothing approved has "
+                 "measured it since; streak = how many values in a row were out of range. A "
+                 "newer value awaiting review is not a fact yet, so its number is left out. "
+                 "Only what has been entered: a re-test done elsewhere is not known here."),
+    }, default=str, ensure_ascii=False)
+
+
 def get_anomalies(type_code: str = "", days: int = 90, z_threshold: float = 2.0) -> str:
     """For every marker whose latest approved value falls in the last `days`, compare that value
     with the personal baseline built from the marker's earlier values (up to the 90 before it).
@@ -358,12 +377,18 @@ def prepare_doctor_visit(specialty: str = "") -> str:
                  "AND deleted_at IS NULL"),
             {"u": uid},
         ).scalar()
+        still_open = q.open_results(conn, uid)["open"] if uid else []
     screening = _json.loads(get_screening_recommendations())
     due = [r for r in screening.get("recommendations", []) if r["status"] in ("due", "overdue")]
     return json.dumps({
         "specialty": specialty or None,
         "summary": summary,
         "recent_abnormal": [dict(r) for r in abnormal],
+        # recent_abnormal includes values re-measured in range since; these were not
+        "still_out_of_range": [
+            {"code": r["type_code"], "status": r["status"], "measured_at": r["at"],
+             "out_of_range_since": r["since"], "values_in_a_row": r["streak"],
+             "newer_result_awaiting_review": r["newer_pending"]} for r in still_open],
         "screening_due": due,
         "pending_review_count": pending,
         "disclaimer": "This is a preparation package, not a diagnosis. Discuss with a doctor.",

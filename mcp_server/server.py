@@ -232,6 +232,18 @@ def get_anomalies(type_code: str = "", days: int = 90, z_threshold: float = 2.0)
 
 @mcp.tool(annotations=READ)
 @_db_guard
+def get_open_results(days: int = 36500) -> str:
+    """Lab results still waiting for a follow-up: every lab marker whose latest approved value is
+    out of range (low/high/critical) with nothing approved measuring it since, oldest first,
+    with since when it has been out of range (values_in_a_row) and whether a newer value is
+    awaiting review. Use for "did anything abnormal never get re-checked?" and before a doctor
+    visit. Say "not re-measured in the system since <date>", never how soon to re-test: that is
+    the doctor's call. days: how far back to look (default: all time)."""
+    return tools.get_open_results(days)
+
+
+@mcp.tool(annotations=READ)
+@_db_guard
 def check_data_quality() -> str:
     """Checks of the stored RECORDS, not of health: reference ranges that are swapped, empty or
     much narrower than the same marker's other ranges (typical recognition errors); lab values
@@ -268,7 +280,8 @@ def get_trend(type_code: str, days: int = 1825) -> str:
 def prepare_doctor_visit(specialty: str = "") -> str:
     """One-call briefing to take to a doctor: the deterministic health summary, the latest
     abnormal approved values (high/low/critical, up to 15), screenings that are due or overdue,
-    the number of values awaiting review, and a disclaimer. Use before an appointment or when
+    which out-of-range results were never re-measured since (still_out_of_range), the number of
+    values awaiting review, and a disclaimer. Use before an appointment or when
     the user asks "what should I tell my doctor". specialty: optional label echoed in the output
     (content is not filtered by specialty yet)."""
     return tools.prepare_doctor_visit(specialty)

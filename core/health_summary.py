@@ -100,8 +100,12 @@ def read_facts(conn, user_id: str) -> dict:
         ),
         {"u": user_id},
     ).mappings().all()
+    # a panel whose values were all deleted (a mistaken staging) is no lab visit
     last_panel = conn.execute(
-        text("SELECT max(panel_date) FROM panels WHERE user_id=:u"), {"u": user_id}
+        text("""SELECT max(p.panel_date) FROM panels p
+                WHERE p.user_id=:u AND EXISTS (SELECT 1 FROM observations o
+                                              WHERE o.panel_id = p.id AND o.deleted_at IS NULL)"""),
+        {"u": user_id},
     ).scalar()
     stale: list[dict] = []
     for code, label in STALE_WATCH:

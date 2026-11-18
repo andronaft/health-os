@@ -190,6 +190,55 @@ def markers(conn, uid: str, category: str | None = None) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+OUT_OF_RANGE = ("low", "high", "critical")
+
+
+def open_results(conn, uid: str, days: int = MAX_DAYS) -> dict:
+    """Lab markers whose latest approved value is out of range — nothing approved has measured
+    them since. Each says since when it has been out of range in a row (`streak`: how many
+    consecutive values), and whether a newer value of it is waiting for review: that one is not
+    a fact yet, so its number is not shown. Lab markers only: a single high blood-pressure
+    reading or a short night is no result to follow up. Oldest first — the longest unanswered."""
+    rows = conn.execute(
+        text(
+            """WITH ranked AS (
+                    SELECT type_code, effective_at, value_numeric, comparator, value_text, unit,
+                           ref_min, ref_max, status,
+                           row_number() OVER (PARTITION BY type_code
+                                              ORDER BY effective_at DESC) AS rn
+                    FROM v_observations
+                    WHERE user_id=:u AND category = 'lab'
+                      AND effective_at >= now() - make_interval(days => :d)),
+                runs AS (  -- the first value, newest first, that breaks the out-of-range run
+                    SELECT type_code, min(rn) FILTER (
+                               WHERE status IS NULL OR status NOT IN ('low','high','critical')
+                           ) AS break_rn, count(*) AS n
+                    FROM ranked GROUP BY type_code)
+               SELECT l.type_code, l.effective_at AS at, l.value_numeric, l.comparator,
+                      l.value_text, l.unit, l.ref_min, l.ref_max, l.status,
+                      COALESCE(r.break_rn - 1, r.n) AS streak,
+                      s.effective_at AS since,
+                      EXISTS (SELECT 1 FROM v_observations_pending p
+                              WHERE p.user_id=:u AND p.type_code = l.type_code
+                                AND p.effective_at > l.effective_at) AS newer_pending
+               FROM ranked l
+               JOIN runs r USING (type_code)
+               JOIN ranked s ON s.type_code = l.type_code
+                            AND s.rn = COALESCE(r.break_rn - 1, r.n)
+               WHERE l.rn = 1 AND l.status IN ('low','high','critical')
+               ORDER BY (l.status = 'critical') DESC, l.effective_at"""
+        ),
+        {"u": uid, "d": clamp_days(days)},
+    ).mappings().all()
+    seen = conn.execute(
+        text("""SELECT count(DISTINCT type_code) FROM v_observations
+                WHERE user_id=:u AND category = 'lab'
+                  AND effective_at >= now() - make_interval(days => :d)"""),
+        {"u": uid, "d": clamp_days(days)},
+    ).scalar()
+    return {"open": [dict(r) for r in rows], "lab_markers_seen": seen}
+
+
 def timeline(conn, uid: str, days: int = 3650, limit: int = MAX_ROWS) -> list[dict]:
     """Health events, newest first; a panel without a type is titled "lab panel"."""
     rows = conn.execute(
