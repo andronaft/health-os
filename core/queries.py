@@ -17,13 +17,15 @@ AGG_THRESHOLD_DAYS = 90   # longer windows → weekly buckets in observations()
 MAX_DAYS = 36500          # 100 years is "all time"; far larger windows overflow make_interval
 SERIES_MAX_ROWS = 5000    # a chart's points (a year of daily wearable data is ~365)
 
-# name → view for the simple per-user lists
+# name → (view, ORDER BY) for the simple per-user lists. A fixed order makes the row cap drop
+# the oldest rows: without one, LIMIT returned whichever rows Postgres met first, and in the
+# review queue that was the newest values. id breaks ties so the order is stable.
 VIEWS = {
-    "medications": "v_medications_current",
-    "diagnoses": "v_diagnoses",
-    "allergies": "v_allergies",
-    "habits": "v_habits",
-    "pending": "v_observations_pending",
+    "medications": ("v_medications_current", "start_date DESC NULLS LAST, medication_name, id"),
+    "diagnoses": ("v_diagnoses", "diagnosed_at DESC NULLS LAST, diagnosis_name, id"),
+    "allergies": ("v_allergies", "allergen, id"),
+    "habits": ("v_habits", "start_date DESC NULLS LAST, habit_type, id"),
+    "pending": ("v_observations_pending", "effective_at DESC, raw_name, id"),
 }
 
 
@@ -296,11 +298,14 @@ def marker_names(conn, lang: str) -> dict[str, str]:
     return {code: name for code, _, name in sorted(rows, key=lambda r: rank[r[1]])}
 
 
-def view_rows(conn, uid: str, name: str, limit: int = MAX_ROWS) -> list[dict]:
-    """The user's rows of one of VIEWS (medications, diagnoses, allergies, habits, pending)."""
-    view = VIEWS[name]  # KeyError for anything else: never interpolate a caller's string
+def view_rows(conn, uid: str, name: str, limit: int = MAX_ROWS) -> dict:
+    """The user's rows of one of VIEWS (medications, diagnoses, allergies, habits, pending), in
+    the view's fixed order: {"rows": [...], "truncated": bool}. One extra row is fetched, so a
+    capped list says it is capped instead of passing for the whole list."""
+    view, order = VIEWS[name]  # KeyError for anything else: never interpolate a caller's string
+    limit = max(1, int(limit))
     rows = conn.execute(
-        text(f"SELECT * FROM {view} WHERE user_id=:u LIMIT :lim"),
-        {"u": uid, "lim": max(1, int(limit))},
+        text(f"SELECT * FROM {view} WHERE user_id=:u ORDER BY {order} LIMIT :lim"),
+        {"u": uid, "lim": limit + 1},
     ).mappings().all()
-    return [dict(r) for r in rows]
+    return {"rows": [dict(r) for r in rows[:limit]], "truncated": len(rows) > limit}

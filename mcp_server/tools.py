@@ -143,12 +143,15 @@ def get_timeline(days: int = 3650) -> str:
         return json.dumps(q.timeline(conn, uid, days), default=str, ensure_ascii=False)
 
 
-def _simple_view(name: str) -> str:
+def _simple_view(name: str, *, with_truncated: bool = False) -> str:
+    """A bare list for the short lists (medications, diagnoses…), as before; with_truncated
+    gives {"rows", "truncated"} for the review queue, which can outgrow the 200-row cap."""
     with engine.connect() as conn:
         uid = _user_id(conn)
         if not uid:
             return _no_user_error()
-        return json.dumps(q.view_rows(conn, uid, name), default=str, ensure_ascii=False)
+        out = q.view_rows(conn, uid, name)
+    return json.dumps(out if with_truncated else out["rows"], default=str, ensure_ascii=False)
 
 
 def get_medications() -> str:
@@ -168,7 +171,7 @@ def get_habits() -> str:
 
 
 def list_pending_reviews() -> str:
-    return _simple_view("pending")
+    return _simple_view("pending", with_truncated=True)
 
 
 
@@ -407,7 +410,6 @@ def get_weekly_report() -> str:
 
 
 # ---------------------------------------------------------------- safety tools
-_PARACETAMOL_NAMES = ("paracetamol", "парацетамол", "acetaminophen", "ацетамінофен", "ацетаминофен")
 _BIOTIN_NAMES = ("biotin", "біотин", "биотин", "vitamin b7", "вітамін b7")
 
 
@@ -426,13 +428,18 @@ def medication_safety(current_meds: list[dict], paracetamol_products: list[dict]
 
     Interactions are always refused — the LLM is not an interaction engine. What CAN be computed:
     the total daily paracetamol across products and biotin interference with immunoassays.
-    Products not passed explicitly are taken from the current medication list.
+    Products not passed explicitly are taken from the current medication list: recorded
+    paracetamol is always counted, an explicit product replaces only the recorded entry of the
+    same name. Explicit products used to replace the whole list — Paracetamol 1 g × 4 on record
+    plus Frenadol 650 mg × 3 passed in came out as 1950 mg "ok" instead of 5950 mg.
     """
     from safety.interactions import (
         _BIOTIN_AFFECTED,
         biotin_interference_warning,
         check_paracetamol_load,
+        is_paracetamol,
         refuse_interaction_query,
+        same_product,
     )
 
     def _has(med: dict, names: tuple[str, ...]) -> bool:
@@ -440,26 +447,36 @@ def medication_safety(current_meds: list[dict], paracetamol_products: list[dict]
 
     out: dict = {"interactions": refuse_interaction_query()}
 
-    source = "provided"
-    if paracetamol_products is None:
-        source = "current_medications"
-        # a paracetamol entry without a dose in mg is still counted — as "dose unknown",
-        # never silently skipped
-        paracetamol_products = [
-            {"name": m["medication_name"], "mg_per_dose": _dose_mg(m),
-             "doses_per_day": m.get("times_per_day")}
-            for m in current_meds if _has(m, _PARACETAMOL_NAMES)
-        ]
-    if paracetamol_products:
-        load = check_paracetamol_load(paracetamol_products)
+    provided = list(paracetamol_products or [])
+    # a paracetamol entry without a dose in mg is still counted — as "dose unknown", never
+    # silently skipped
+    recorded = [
+        {"name": m["medication_name"], "mg_per_dose": _dose_mg(m),
+         "doses_per_day": m.get("times_per_day")}
+        for m in current_meds
+        if is_paracetamol(m.get("medication_name"), m.get("atc_code"))
+        and not any(same_product(m.get("medication_name"), p.get("name")) for p in provided)
+    ]
+    products = provided + recorded
+    if products:
+        source = "+".join(s for s, part in (("provided", provided),
+                                            ("current_medications", recorded)) if part)
+        load = check_paracetamol_load(products)
         out["paracetamol"] = {"source": source, "total_mg_per_day": round(load.total_mg_per_day),
                               "level": load.level, "message": load.message}
         if load.missing_dose:
             out["paracetamol"]["missing_dose"] = load.missing_dose
-        if source == "current_medications":
+        if recorded:
+            out["paracetamol"]["from_current_medications"] = [p["name"] for p in recorded]
+        if not provided:
             out["paracetamol"]["note"] = ("Combination products (cold/flu remedies) may contain "
                                           "paracetamol under another name — ask the user and pass "
                                           "them in paracetamol_products.")
+        elif recorded:
+            out["paracetamol"]["note"] = ("Recorded paracetamol medications are counted too. If "
+                                          "one of them is a product you passed under another "
+                                          "name, pass it under its recorded name instead so it "
+                                          "isn't counted twice.")
 
     if taking_biotin is None:
         taking_biotin = any(_has(m, _BIOTIN_NAMES) for m in current_meds)
@@ -475,7 +492,7 @@ def check_medication_safety(paracetamol_products: list[dict] | None = None,
     with engine.connect() as conn:
         uid = _user_id(conn)
         meds = [dict(r) for r in conn.execute(
-            text("""SELECT medication_name, dose_amount, dose_unit, times_per_day
+            text("""SELECT medication_name, dose_amount, dose_unit, times_per_day, atc_code
                     FROM v_medications_current WHERE user_id=:u"""), {"u": uid},
         ).mappings()] if uid else []
     return json.dumps(medication_safety(meds, paracetamol_products, taking_biotin, planned_tests),
@@ -490,8 +507,11 @@ def crisis_resources(message: str = "") -> str:
     contact = None
     try:
         with rw_engine.connect() as conn:  # user_profile is not exposed to the readonly role
+            uid = _user_id(conn)
+            # the current user's contact, never whichever profile row comes first
             contact = conn.execute(
-                text("SELECT emergency_contact FROM user_profile LIMIT 1")).scalar()
+                text("SELECT emergency_contact FROM user_profile WHERE user_id=:u"),
+                {"u": uid}).scalar() if uid else None
     except Exception:  # noqa: BLE001 — the crisis response must never depend on the database
         contact = None
     return json.dumps({
@@ -607,9 +627,10 @@ def search(query: str, limit: int = 8, days: int = 0) -> str:
                 f"""SELECT c.id, d.title, d.doc_type, c.chunk_type, c.effective_date, c.content,
                            1 - (c.embedding <=> CAST(:qv AS vector)) AS vscore
                     FROM document_chunks c JOIN documents d ON d.id = c.document_id
-                    WHERE d.deleted_at IS NULL AND c.embedding IS NOT NULL {dfv}
+                    WHERE d.user_id = :u AND d.deleted_at IS NULL AND c.embedding IS NOT NULL
+                      {dfv}
                     ORDER BY c.embedding <=> CAST(:qv AS vector) LIMIT :lim"""),
-                {"qv": qv, "lim": limit * 2, "d": days},
+                {"qv": qv, "lim": limit * 2, "d": days, "u": uid},
             ).mappings():
                 _put(r, "v", r["vscore"])
         if orq is not None:
@@ -617,9 +638,10 @@ def search(query: str, limit: int = 8, days: int = 0) -> str:
                 f"""SELECT c.id, d.title, d.doc_type, c.chunk_type, c.effective_date, c.content,
                            ts_rank(c.content_tsv, to_tsquery('simple', :orq)) AS kscore
                     FROM document_chunks c JOIN documents d ON d.id = c.document_id
-                    WHERE d.deleted_at IS NULL AND c.content_tsv @@ to_tsquery('simple', :orq) {dfv}
+                    WHERE d.user_id = :u AND d.deleted_at IS NULL
+                      AND c.content_tsv @@ to_tsquery('simple', :orq) {dfv}
                     ORDER BY kscore DESC LIMIT :lim"""),
-                {"orq": orq, "lim": limit * 2, "d": days},
+                {"orq": orq, "lim": limit * 2, "d": days, "u": uid},
             ).mappings():
                 _put(r, "k", r["kscore"])
 

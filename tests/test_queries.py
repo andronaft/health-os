@@ -52,7 +52,8 @@ def test_series_unknown_code_is_explained(conn, labs):
 
 
 def test_view_rows_only_known_views(conn, user_id):
-    assert isinstance(q.view_rows(conn, user_id, "diagnoses"), list)
+    out = q.view_rows(conn, user_id, "diagnoses")
+    assert isinstance(out["rows"], list) and out["truncated"] is False
     with pytest.raises(KeyError):
         q.view_rows(conn, user_id, "observations; DROP TABLE users")
 
