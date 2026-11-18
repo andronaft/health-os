@@ -83,7 +83,7 @@ def test_pending_not_in_approved_view():
         approved = json.loads(tools.query_observations("potassium", days=30))
         assert all(float(r["value_canonical"]) != 6.8 for r in approved["rows"])
         pending = json.loads(tools.list_pending_reviews())
-        assert any(str(r["id"]) == oid for r in pending)
+        assert any(str(r["id"]) == oid for r in pending["rows"])
     finally:
         with engine.begin() as conn:
             conn.execute(text("DELETE FROM observations WHERE id=:i"), {"i": oid})

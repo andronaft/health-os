@@ -140,6 +140,45 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   unmapped rows pending also returns an error, listing them.
 - `list_pending_reviews` showed a value printed as ">5" as a plain 5.0: the pending view had no
   comparator. Migration 0016 adds `comparator` and `notes` to `v_observations_pending`.
+- **`check_medication_safety` dropped recorded paracetamol when products were passed in.**
+  Paracetamol 1 g × 4 on the medication list plus Frenadol 650 mg × 3 passed in came out as
+  1950 mg/day "ok" instead of 5950 mg "exceeded". Recorded paracetamol is now always counted;
+  a product passed under the same name replaces only that entry, and the result lists which
+  recorded entries were added (`from_current_medications`).
+- Paracetamol on the medication list was found only by a few generic spellings, so brands
+  (Gelocatil, Panadol, Efferalgan, Dafalgan, Termalgin, Tylenol, Apiretal, Frenadol, Calpol,
+  Xumadol, Perfalgan) and "Acetaminofén" got no daily-total check at all. Names are now matched
+  as whole words, without accents, and by ATC code (N02BE01 / N02BE51 / N02BE71).
+- `check_medication_safety`: `planned_tests` were case-sensitive — "TSH" gave no biotin warning.
+- MCP tools no longer fail with a raw database error (and the SQL) on bad input: a non-UUID id,
+  an impossible date ("2026-02-30"), a string longer than its column or a constraint violation
+  now comes back as `{"error", "detail"}`. `map_pending_observation` and
+  `approve_staged_source` check the id up front; `log_meal`, `log_from_template`,
+  `record_medication`, `record_diagnosis` and `set_profile` check their dates up front.
+- `set_profile` stored `sex` as typed, and "Male" silently dropped the male-only screenings.
+  It is stored as male/female (any case; m/f, чоловіча/жіноча, hombre/mujer accepted),
+  anything else is refused, and so is a date of birth in the future. The screening calendar
+  also reads profiles saved before this case-insensitively.
+- `record_diagnosis` refuses an empty name, a date in the future and statuses outside
+  clinical_status active / recurrence / relapse / inactive / remission / resolved and
+  verification_status confirmed / provisional / suspected / differential / refuted ("Confirmed"
+  is stored as "confirmed"). `record_allergy` refuses a blank allergen and a severity longer
+  than its 20-character column.
+- Food diary: `log_meal` / `update_meal` refuse a time more than a day ahead, negative or
+  non-numeric nutrient amounts, a glycemic index outside 0–100 and a negative glycemic load;
+  `log_from_template` refuses a portion_factor ≤ 0. Nutrition analytics ignore meals dated more
+  than a day ahead — one dated next year used to count in every window until then.
+- `log_from_template` crashed on a template with a null or text nutrient amount; those are now
+  left out and listed in `skipped`. `save_meal_template` refuses unknown nutrient codes ("protien"
+  was saved and then dropped from every meal logged from it) and impossible amounts.
+- `stage_lab_panel` with no rows created an empty panel, reported it as staged and showed it on
+  the timeline; it is now refused before anything is written.
+- `search` returned document chunks of every user in the database, and `crisis_resources` showed
+  whichever profile's emergency contact came first; both are now limited to the current user.
+- `list_pending_reviews` capped the queue at 200 rows in no particular order, so the newest
+  values could be the ones left out, silently. It now returns `{"rows", "truncated"}`, newest
+  first. The other lists have a fixed order too (medications and habits by start date,
+  diagnoses by date, allergies by name).
 
 ### Added
 - Browser UI skeleton (preview): `make ui` / `python -m web` starts a read-only web server on

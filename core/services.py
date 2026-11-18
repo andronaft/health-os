@@ -41,8 +41,49 @@ def get_or_create_user(conn) -> str:
     return str(conn.execute(text("INSERT INTO users DEFAULT VALUES RETURNING id")).scalar())
 
 
+# Sex is stored as "male"/"female": the screening rules compare with exactly these, and "Male"
+# silently dropped the male-only screenings. Only spellings that map without guessing.
+_SEX = {"male": "male", "m": "male", "чоловіча": "male", "hombre": "male",
+        "female": "female", "f": "female", "жіноча": "female", "mujer": "female"}
+
+
+def normalize_sex(sex) -> str:
+    """"Male", " M ", "жіноча" → male/female; anything else is rejected (ValueError) with the
+    accepted values, never stored as free text."""
+    key = str(sex or "").strip().lower()
+    if key not in _SEX:
+        raise ValueError(f"sex “{sex}” is not recognised — use male or female "
+                         f"(also accepted: {', '.join(k for k in _SEX if k not in _SEX.values())})")
+    return _SEX[key]
+
+
+def _past_date(field: str, value, *, required: bool = True) -> date | None:
+    """A date that has already happened: a date object or YYYY-MM-DD. Raises ValueError with a
+    message the agent can act on ("diagnosed_at 2026-02-30 is not a date")."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        if required:
+            raise ValueError(f"{field} is required (YYYY-MM-DD)")
+        return None
+    if isinstance(value, datetime):
+        d = value.date()
+    elif isinstance(value, date):
+        d = value
+    else:
+        try:
+            d = date.fromisoformat(str(value).strip())
+        except ValueError:
+            raise ValueError(f"{field} {value} is not a date (YYYY-MM-DD)") from None
+    if d > date.today():
+        raise ValueError(f"{field} {d} is in the future")
+    return d
+
+
 def upsert_profile(conn, user_id: str, *, date_of_birth, sex, blood_type=None,
                    rh_factor=None, height_cm=None, emergency_contact=None) -> None:
+    """Create or overwrite the profile. A date of birth in the future gave a negative age and a
+    screening calendar for it; an unrecognised sex dropped the sex-specific screenings."""
+    date_of_birth = _past_date("date_of_birth", date_of_birth)
+    sex = normalize_sex(sex)
     conn.execute(
         text(
             """
@@ -91,8 +132,23 @@ def manual_source(conn, user_id: str, channel: str = "manual",
 
 
 # --------------------------------------------------------------------------- safety-critical entities
+def _required_text(field: str, value, max_len: int) -> str:
+    s = str(value or "").strip()
+    if not s:
+        raise ValueError(f"{field} is required")
+    if len(s) > max_len:
+        raise ValueError(f"{field} is longer than {max_len} characters")
+    return s
+
+
 def add_allergy(conn, user_id: str, allergen: str, *, allergen_type=None, reaction=None,
                 severity=None, verified: bool = False, notes=None) -> str:
+    """Record an allergy (auto-approved). A blank allergen used to be stored as an allergy to
+    nothing; it is rejected (ValueError) like an over-long severity (the column holds 20)."""
+    allergen = _required_text("allergen", allergen, 200)
+    if severity is not None and len(str(severity)) > 20:
+        raise ValueError("severity is longer than 20 characters — use mild / moderate / severe "
+                         "and put the details into reaction")
     sid = manual_source(conn, user_id)
     return str(
         conn.execute(
@@ -109,9 +165,29 @@ def add_allergy(conn, user_id: str, allergen: str, *, allergen_type=None, reacti
     )
 
 
+# The two status axes (FHIR Condition). The summary and the views compare with these exact
+# lower-case values: "Confirmed" or "yes" stored as typed left a diagnosis on no axis at all.
+CLINICAL_STATUSES = ("active", "recurrence", "relapse", "inactive", "remission", "resolved")
+VERIFICATION_STATUSES = ("confirmed", "provisional", "suspected", "differential", "refuted")
+
+
+def _status(field: str, value, allowed: tuple[str, ...]) -> str:
+    s = str(value or "").strip().lower()
+    if s not in allowed:
+        raise ValueError(f"{field} “{value}” is not one of {' / '.join(allowed)}")
+    return s
+
+
 def add_diagnosis(conn, user_id: str, diagnosis_name: str, *, diagnosed_at,
                   icd10_code=None, clinical_status="active",
                   verification_status="confirmed", severity=None, notes=None) -> str:
+    """Record a diagnosis (auto-approved). Rejects (ValueError) an empty name, a status outside
+    the two axes, and a diagnosis date that is not a real past date."""
+    diagnosis_name = _required_text("diagnosis_name", diagnosis_name, 300)
+    diagnosed_at = _past_date("diagnosed_at", diagnosed_at)
+    clinical_status = _status("clinical_status", clinical_status, CLINICAL_STATUSES)
+    verification_status = _status("verification_status", verification_status,
+                                  VERIFICATION_STATUSES)
     sid = manual_source(conn, user_id)
     return str(
         conn.execute(
@@ -359,7 +435,12 @@ def add_food_log(conn, user_id: str, description: str, *, eaten_at, meal_type=No
     The model provides the estimate (including from a photo); the schema is source-agnostic
     (USDA-ready). Unknown codes are skipped and returned in unknown_codes (we don't invent them).
     No unit gate / critical values — hence no staging/approve, like diagnoses/medications.
+    Impossible values are rejected before anything is written (see _check_meal).
     """
+    err = _check_meal(eaten_at=eaten_at, nutrients=nutrients, glycemic_index=glycemic_index,
+                      glycemic_load=glycemic_load)
+    if err:
+        return {"error": err}
     sid = manual_source(conn, user_id)
     food_id = str(
         conn.execute(
@@ -385,6 +466,49 @@ def add_food_log(conn, user_id: str, description: str, *, eaten_at, meal_type=No
     if note:
         out["time_check"] = note
     return out
+
+
+# a meal may be logged a little ahead of the clock (time zones, "dinner at 21:00" said at
+# 20:50); further ahead is a typo, and analytics would count it in every window until then
+MEAL_FUTURE_SLACK = timedelta(days=1)
+
+
+def _amount(v) -> float | None:
+    """A nutrient amount as a number, or None if it isn't one (None, "12 g", NaN, True)."""
+    import math
+    if v is None or isinstance(v, bool):
+        return None
+    try:
+        x = float(v)
+    except (TypeError, ValueError):
+        return None
+    return x if math.isfinite(x) else None
+
+
+def _check_meal(*, eaten_at=None, nutrients: dict | None = None, glycemic_index=None,
+                glycemic_load=None) -> str | None:
+    """Values that can't be true for a meal: a time far in the future, a negative or
+    non-numeric nutrient amount, a glycemic index outside 0–100, a negative glycemic load.
+    They used to be stored and then summed into the daily totals (−300 g of protein)."""
+    if isinstance(eaten_at, datetime):
+        now = datetime.now(eaten_at.tzinfo) if eaten_at.tzinfo else datetime.now()
+        if eaten_at > now + MEAL_FUTURE_SLACK:
+            return (f"eaten_at {eaten_at:%Y-%m-%d %H:%M} is in the future — check the date "
+                    "(when was it eaten?)")
+    if glycemic_index is not None:
+        gi = _amount(glycemic_index)
+        if gi is None or not 0 <= gi <= 100:
+            return f"glycemic_index {glycemic_index} is outside 0–100"
+    if glycemic_load is not None:
+        gl = _amount(glycemic_load)
+        if gl is None or gl < 0:
+            return f"glycemic_load {glycemic_load} must be a number ≥ 0"
+    bad = [f"{k}={v}" for k, v in (nutrients or {}).items()
+           if v is not None and (_amount(v) is None or _amount(v) < 0)]
+    if bad:
+        return (f"nutrient amounts must be numbers ≥ 0 (in the nutrient's unit): "
+                f"{', '.join(bad)}")
+    return None
 
 
 def _save_nutrients(conn, food_id, nutrients: dict | None) -> tuple[int, list[str]]:
@@ -471,6 +595,11 @@ def update_meal(conn, user_id: str, food_log_id: str, changes: dict,
             changes["eaten_at"] = datetime.fromisoformat(str(changes["eaten_at"]))
         except ValueError:
             return {"error": "eaten_at must be ISO 'YYYY-MM-DD HH:MM'"}
+    err = _check_meal(eaten_at=changes.get("eaten_at"), nutrients=nutrients,
+                      glycemic_index=changes.get("glycemic_index"),
+                      glycemic_load=changes.get("glycemic_load"))
+    if err:
+        return {"error": err}
 
     if changes:
         sets = ", ".join(f"{k} = :{k}" for k in changes)  # keys are whitelisted above
@@ -499,8 +628,24 @@ def delete_meal(conn, user_id: str, food_log_id: str) -> dict:
 
 def save_meal_template(conn, user_id: str, name: str, *, meal_type=None, description=None,
                        nutrients: dict | None = None, glycemic_index=None) -> str:
-    """Save/update a frequent-meal template (by name, per user)."""
+    """Save/update a frequent-meal template (by name, per user).
+
+    Rejected (ValueError), so a typo isn't found only when the template is used: a nutrient
+    code outside nutrient_types ("protien" used to be saved and then silently dropped from every
+    meal logged from it), a non-numeric or negative amount, a glycemic index outside 0–100.
+    A null amount means "not known" and is left out."""
     import json as _json
+    name = _required_text("name", name, 200)
+    nutrients = {k: v for k, v in (nutrients or {}).items() if v is not None}
+    if nutrients:
+        known = {c for (c,) in conn.execute(text("SELECT code FROM nutrient_types"))}
+        unknown = sorted(set(nutrients) - known)
+        if unknown:
+            raise ValueError(f"unknown nutrient code(s): {', '.join(unknown)} — use the codes of "
+                             f"nutrient_types (as in log_meal: energy_kcal, protein, fiber, …)")
+    err = _check_meal(nutrients=nutrients, glycemic_index=glycemic_index)
+    if err:
+        raise ValueError(err)
     nutr = _json.dumps(nutrients) if nutrients else None
     row = conn.execute(
         text(
@@ -528,7 +673,14 @@ def save_meal_template(conn, user_id: str, name: str, *, meal_type=None, descrip
 
 def log_from_template(conn, user_id: str, name: str, *, eaten_at, portion_factor: float = 1.0,
                       wellbeing=None, symptoms=None) -> dict:
-    """Log a meal from a template (nutrients × portion_factor). Calls add_food_log."""
+    """Log a meal from a template (nutrients × portion_factor). Calls add_food_log.
+
+    A template saved before amounts were checked may hold null or text ("12 g"): those nutrients
+    are left out and listed in `skipped` — they used to crash the call (TypeError/ValueError)."""
+    pf = _amount(portion_factor)
+    if pf is None or pf <= 0:
+        return {"error": f"portion_factor {portion_factor} must be a number > 0 "
+                         f"(1 = one portion, 0.5 = half)"}
     t = conn.execute(
         text(
             """SELECT meal_type, description, nutrients, glycemic_index
@@ -540,14 +692,26 @@ def log_from_template(conn, user_id: str, name: str, *, eaten_at, portion_factor
     if not t:
         return {"error": f"template “{name}” not found"}
     base = t["nutrients"] or {}
-    scaled = {k: round(float(v) * portion_factor, 3) for k, v in base.items()}
+    scaled, skipped = {}, []
+    for k, v in base.items():
+        x = _amount(v)
+        if x is None or x < 0:
+            skipped.append({"nutrient": k, "stored": v})
+        else:
+            scaled[k] = round(x * pf, 3)
     out = add_food_log(
         conn, user_id, t["description"] or name, eaten_at=eaten_at, meal_type=t["meal_type"],
         nutrients=scaled, glycemic_index=t["glycemic_index"], wellbeing=wellbeing,
         symptoms=symptoms,
     )
+    if "error" in out:
+        return out
     out["template"] = name
-    out["portion_factor"] = portion_factor
+    out["portion_factor"] = pf
+    if skipped:
+        out["skipped"] = skipped
+        out["skipped_note"] = ("These template amounts are empty, text or negative, so they "
+                               "were not logged; fix the template with save_meal_template.")
     return out
 
 
@@ -788,6 +952,11 @@ def stage_panel(conn, user_id: str, panel_date, rows: list[dict], *,
 
     from ingestion.confidence import score as _confidence
 
+    # before anything is written: an empty panel used to be created, reported as staged and
+    # shown on the timeline as a lab panel with no values
+    if not rows or not isinstance(rows, list):
+        return {"error": "rows is empty — nothing to stage; pass the report's rows as "
+                         "[{raw_name, value, unit, ref_min, ref_max}, …]"}
     date_error = _check_panel_date(panel_date)
     if date_error:
         return {"error": date_error}
