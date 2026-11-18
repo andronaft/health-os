@@ -91,6 +91,32 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   aórtica* and more now flag, with or without accents. Also added in every language: lymphoma,
   leukaemia, melanoma and aortic dissection. Negation stays unhandled on purpose (documented);
   only "índice de masa corporal", bone/muscle/ventricular mass are excluded (#30).
+- **`recompute_canonical` filled in canonical values without the critical check.** A pending
+  potassium 6.9 stored before its unit could be converted was flagged "critical check
+  impossible"; once recompute filled in its value, the flag was gone and the value read as
+  ordinary. Recompute now runs the critical thresholds on every value it fills in: a hit gets
+  status `critical`, an alert on `--apply`, and a line in the script's output. An approved row
+  that turns out critical goes back to pending review, with the reason in its notes, so the
+  health summary and the weekly report show it as a critical value; approving its source again
+  acknowledges it.
+- **"G/L" (giga per litre, 10^9/L) was read as grams per litre.** Platelets 25 G/L, as French,
+  Swiss, German and Spanish forms print them, were stored unmapped with no critical flag and no
+  alert. "G/L" and "T/L" (10^12/L) are now recognised by their capital letter; for a marker
+  measured in g/L (haemoglobin), "G/L" still reads as grams. A critical-watch marker whose unit
+  can't belong to it (potassium in %) is now flagged "critical check impossible" and alerted,
+  not only stored unmapped.
+- **Approving a value printed as a limit removed every warning.** Approving a ">5" potassium
+  (range 3.5–5.1) moved it out of the pending queue, and with it out of the summary and the
+  weekly report, which then said `"stable": true`. Approved values the critical check couldn't
+  settle (a limit, or no canonical value) are now returned by `approve_staged_source` in
+  `unverifiable_approved` with a warning, listed in the weekly report (which is not stable with
+  one) and in a short section of the health summary. Pending and approved rows use one
+  definition of "uncheckable".
+- `approve_staged_source` returned `approved_observations: 0` as if it had worked when the
+  source was already approved or was never staged; it now returns an error. A source with only
+  unmapped rows pending also returns an error, listing them.
+- `list_pending_reviews` showed a value printed as ">5" as a plain 5.0: the pending view had no
+  comparator. Migration 0016 adds `comparator` and `notes` to `v_observations_pending`.
 
 ### Added
 - Browser UI skeleton (preview): `make ui` / `python -m web` starts a read-only web server on
