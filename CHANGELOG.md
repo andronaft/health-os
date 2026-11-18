@@ -41,6 +41,26 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   a burnt orange. Form controls' edges reach 3:1 contrast (they were about 1.4:1). The range on
   a marker's chart has a solid edge at its limits. On a phone, a wide table keeps its first
   column in view while scrolling sideways.
+- **Critical findings in narrative reports were never checked.** The classifier for
+  "BI-RADS 5", "suspicion of malignancy", "aneurysm", "cito" existed but nothing called it, so
+  a document stored with `upsert_document` / `add_chunks` sent no alert. Both now scan the text
+  they store and alert through the same channel as a critical lab value (one alert per call).
+  The new `ingestion.narratives.ingest_narrative` stores a document with its chunks and returns
+  the hits (`narrative_flags`, `critical`, and a note sending the user to a doctor).
+- The narrative classifier missed common report phrasings: "BI-RADS category 4", "BI-RADS IV",
+  "BI-RADS 4C", "PI-RADS v2.1 score 5", "ACR TI-RADS TR5", "Lung-RADS 4B", "Bosniak IV". It now
+  reads the words between the scale and the grade (category / score / v2.1 / categoría /
+  категорія), Roman numerals, sub-letters and ranges ("BI-RADS 3–4"); BI-RADS 6, Lung-RADS and
+  Bosniak III–IV are new. Benign grades (BI-RADS 1–3, TR1–TR3, PI-RADS 1–3, Lung-RADS 1–3,
+  Bosniak I–IIF) and follow-up intervals ("BI-RADS 3, control a 6 meses") stay quiet. The word
+  "suspicious" (es "sospechoso", uk "підозрілий", ru "подозрительный") now flags, except in
+  plain negations such as "no suspicious findings" or "sin hallazgos sospechosos"; negation is
+  applied to that word only, so "no findings suspicious for malignancy" still flags.
+- **Apple Health import ignored each record's unit.** A US-locale export's 180 lb was stored as
+  180 kg body weight and a 103.1 °F fever as 103.1 °C. Values are now converted from the unit on
+  the record (lb, st, g → kg; degF, K → °C); records with a unit the importer doesn't know, or
+  none, are skipped and listed in the result's `skipped_unknown_unit` instead of being stored.
+  Samples and daily values already imported are not corrected by importing the export again.
 - Browser UI: the small charts stretched any change over their full height, so the demo's weight
   going from 68.35 to 68.4 kg was drawn as a steep climb. The Overview tiles and the Labs
   sparklines now span at least 5% of the values.
