@@ -37,6 +37,11 @@ UNVERIFIABLE_SQL = """(o.status IS DISTINCT FROM 'critical' AND o.value_numeric 
                        AND (o.value_canonical IS NULL OR o.comparator IS NOT NULL)
                        AND EXISTS (SELECT 1 FROM critical_thresholds ct
                                    WHERE ct.type_id = o.type_id))"""
+# a value stored unmapped although its name reads as a critical-watch marker (its unit didn't fit):
+# there is no type to check it by, so ingest_observation writes this mark into its notes
+CHECK_IMPOSSIBLE_MARK = "CRITICAL CHECK IMPOSSIBLE"
+CHECK_IMPOSSIBLE_UNMAPPED_SQL = (f"(o.type_id IS NULL AND o.value_numeric IS NOT NULL "
+                                 f"AND o.notes LIKE '%{CHECK_IMPOSSIBLE_MARK}%')")
 UNVERIFIABLE_WHY = {
     "limit": "only a limit on the form — critical check impossible, compare with the form",
     "unit": "unit not converted — critical check impossible, compare with the form",
@@ -99,7 +104,7 @@ def read_facts(conn, user_id: str) -> dict:
         text(
             f"""SELECT ot.code, o.raw_name, o.value_numeric, o.comparator, o.value_text, o.unit,
                       o.effective_at, o.status, (o.type_id IS NULL) AS unmapped,
-                      {UNVERIFIABLE_SQL} AS unverifiable,
+                      ({UNVERIFIABLE_SQL} OR {CHECK_IMPOSSIBLE_UNMAPPED_SQL}) AS unverifiable,
                       (o.comparator IS NOT NULL) AS limit_only
                FROM observations o LEFT JOIN observation_types ot ON ot.id = o.type_id
                WHERE o.user_id=:u AND o.review_status='pending' AND o.deleted_at IS NULL
@@ -201,7 +206,7 @@ def build(conn, user_id: str) -> SummaryResult:
     # --- pending review: critical values first (never let "no abnormalities" hide them) ---
     pending = facts["pending"]
     alarming = [p for p in pending if is_alarming(p)]
-    unmapped = [p for p in pending if p["unmapped"]]
+    unmapped = [p for p in pending if p["unmapped"] and not is_alarming(p)]
     if pending:
         lines.append(f"## ⚠️ Awaiting review ({len(pending)} values, not yet facts)")
         for p in alarming:
@@ -214,7 +219,8 @@ def build(conn, user_id: str) -> SummaryResult:
             else:
                 what = ("**unit not recognized — critical check impossible**, compare with the "
                         "form now")
-            lines.append(f"- {p['code']} {p['comparator'] or ''}{p['value_numeric']:g} "
+            name = p["code"] or f"“{p['raw_name']}”"  # unmapped: the wording on the form
+            lines.append(f"- {name} {p['comparator'] or ''}{p['value_numeric']:g} "
                          f"{p['unit'] or ''} ({p['effective_at']:%Y-%m-%d}): {what}")
         if unmapped:
             # an unrecognized marker can't be checked against critical thresholds at all

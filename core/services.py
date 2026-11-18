@@ -836,9 +836,9 @@ def ingest_observation(
             """
             INSERT INTO observations (user_id, type_id, raw_name, effective_at, time_precision,
                 value_numeric, comparator, value_text, unit, value_canonical, ref_min, ref_max,
-                status, review_status, source_id, panel_id)
+                status, review_status, source_id, panel_id, notes)
             VALUES (:uid, :tid, :raw, :eff, :tp, :vn, :cmp, :vt, :u, :vc, :rmin, :rmax, :st, :rs,
-                    :sid, :pid)
+                    :sid, :pid, :notes)
             RETURNING id
             """
         ),
@@ -846,7 +846,10 @@ def ingest_observation(
              tp=time_precision, vn=value, cmp=comparator if value is not None else None,
              vt=value_text, u=unit,
              vc=None if unmapped else nr.value_canonical, rmin=ref_min, rmax=ref_max,
-             st=status, rs=effective_status, sid=sid, pid=panel_id),
+             st=status, rs=effective_status, sid=sid, pid=panel_id,
+             # an unmapped row has no type to check it by later: the flag must live on the row
+             # (health_summary.CHECK_IMPOSSIBLE_UNMAPPED_SQL reads it)
+             notes="; ".join(notes) if mismatch_unverified else None),
     ).scalar()
 
     return IngestResult(str(oid), nr, status, critical, needs_review,
@@ -1186,12 +1189,15 @@ def approve_staged(conn, user_id: str, source_id: str, *,
         ),
         {"sid": source_id, "u": user_id},
     ).rowcount
-    if not unmapped:
-        conn.execute(
-            text("UPDATE ingestion_sources SET review_status='approved', reviewed_by='human', "
-                 "reviewed_at=now() WHERE id=:sid AND user_id=:u"),
-            {"sid": source_id, "u": user_id},
-        )
+    # reviewed_at is when values of this source were last approved, even while unmapped rows
+    # keep the source itself pending: the weekly report dates an approval by it, and without it
+    # values approved today counted from the day they were staged and could fall out of the week
+    conn.execute(
+        text("UPDATE ingestion_sources SET reviewed_at=now(), reviewed_by='human'"
+             + ("" if unmapped else ", review_status='approved'")
+             + " WHERE id=:sid AND user_id=:u"),
+        {"sid": source_id, "u": user_id},
+    )
     out = {"approved_observations": n, "source_id": source_id}
     if missing:
         out["approved_without_canonical"] = len(missing)
@@ -1208,7 +1214,8 @@ def approve_staged(conn, user_id: str, source_id: str, *,
         out["warning"] = (f"{len(unverifiable)} approved value(s) could NOT be checked against "
                           "critical thresholds (only a limit on the form, or a unit that couldn't "
                           "be converted) — tell the user to compare them with the form now. They "
-                          "stay listed in the health summary and the weekly report.")
+                          "stay listed in the health summary, and in the weekly report of the "
+                          "week they were approved.")
     return out
 
 

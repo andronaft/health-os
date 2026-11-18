@@ -56,7 +56,8 @@ def test_explicit_product_replaces_the_recorded_entry_of_the_same_name():
                                   "Termalgin", "Tylenol", "Apiretal", "Acetaminofén",
                                   "acetaminofen", "Paracetamolo", "PARACETAMOL", "Calpol",
                                   "Xumadol", "Perfalgan", "Frenadol Complex", "Panadol500",
-                                  "парацетамол 500"])
+                                  "парацетамол 500", "Парацетамолу таблетки",
+                                  "таблетки парацетамолу", "Paracetamolratiopharm"])
 def test_paracetamol_brands_and_spellings_are_counted(name):
     out = medication_safety([_paracetamol(name)])
     assert out["paracetamol"]["total_mg_per_day"] == 4000

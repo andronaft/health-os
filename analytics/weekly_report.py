@@ -47,7 +47,7 @@ def build(conn, user_id: str, days: int = 7) -> dict:
 
     # pending values that can't wait for their review: critical, or impossible to check. The
     # report used to read only approved rows and call a week with one of these "stable"
-    alarming = [{"code": p["code"], "value": p["value_numeric"], "comparator": p["comparator"],
+    alarming = [{"code": p["code"] or p["raw_name"], "value": p["value_numeric"], "comparator": p["comparator"],
                  "unit": p["unit"], "effective_at": p["effective_at"], "status": p["status"],
                  "critical_check_impossible": bool(p["unverifiable"])}
                 for p in read_facts(conn, user_id)["pending"] if is_alarming(p)]

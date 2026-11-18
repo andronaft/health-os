@@ -61,10 +61,10 @@ def fold(s: str | None) -> str:
     return "".join(c for c in decomposed if not unicodedata.combining(c)).lower()
 
 
-# whole words: an alias must not sit inside a longer word. Digits may touch it ("Panadol500").
-_PARACETAMOL_RE = re.compile(
-    r"(?<![^\W\d_])(?:" + "|".join(re.escape(fold(a)) for a in PARACETAMOL_ALIASES)
-    + r")(?![^\W\d_])")
+# Anywhere in the name, as before: a whole-word match missed inflected and joined-up names
+# ("Парацетамолу таблетки", "Paracetamolratiopharm") and so skipped the daily total. Counting a
+# product that isn't paracetamol only adds to the total; missing one is false reassurance.
+_PARACETAMOL_RE = re.compile("|".join(re.escape(fold(a)) for a in PARACETAMOL_ALIASES))
 
 
 def is_paracetamol(name: str | None, atc_code: str | None = None) -> bool:

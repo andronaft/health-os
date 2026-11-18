@@ -4,7 +4,7 @@ limit, approving twice reported success, and the pending view dropped the compar
 Made-up values only."""
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from alembic import command
@@ -219,3 +219,34 @@ def test_migration_0016_appends_comparator_and_reverts(scratch_db):
         assert _columns(c, "v_observations_pending") == before
         assert c.execute(text("SELECT has_table_privilege('health_readonly', "
                               "'v_observations_pending', 'SELECT')")).scalar()
+
+
+# ---- review fixes ------------------------------------------------------------------------------
+
+def test_a_watched_marker_in_a_foreign_unit_stays_alarming_after_staging(conn, user_id):
+    """Potassium 7.0 "%" goes in unmapped; the "critical check impossible" flag must outlive the
+    staging response: the summary and the weekly report keep it alarming."""
+    stage_panel(conn, user_id, date.today(),
+                [{"raw_name": "Potassium", "value": 7.0, "unit": "%"}], alerter=lambda *a: None)
+    report = weekly(conn, user_id)
+    assert report["stable"] is False
+    assert [a["code"] for a in report["alarming_pending"]] == ["Potassium"]
+    text_out = summary(conn, user_id).text
+    assert "“Potassium” 7 %" in text_out and "critical check impossible" in text_out
+
+
+def test_values_approved_today_are_in_this_week_even_with_unmapped_rows_left(conn, user_id):
+    """The weekly window dates an approval by the source's reviewed_at; it was set only once no
+    unmapped row was left, so a ">5" potassium approved today counted from its staging day."""
+    out = stage_panel(conn, user_id, date.today() - timedelta(days=10),
+                      [{"raw_name": "Potassium", "value": ">5", "unit": "mmol/L",
+                        "ref_min": 3.5, "ref_max": 5.1},
+                       {"raw_name": "Marcador desconocido", "value": 1.0, "unit": "U/L"}],
+                      alerter=lambda *a: None)
+    conn.execute(text("UPDATE observations SET created_at = now() - interval '10 days' "
+                     "WHERE source_id = :s"), {"s": out["source_id"]})
+    res = approve_staged(conn, user_id, out["source_id"])
+    assert res["left_pending_unmapped"] and res["unverifiable_approved"]
+    report = weekly(conn, user_id)
+    assert [u["code"] for u in report["unverifiable_approved"]] == ["potassium"]
+    assert report["stable"] is False

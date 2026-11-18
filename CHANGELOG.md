@@ -31,6 +31,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   `observation_types.name_uk` need to use the new tables (#52).
 
 ### Fixed
+- `approve_staged` dated an approval only once no unmapped row was left in the panel, so values
+  approved today counted from the day they were staged and could miss the weekly report.
 - A lab panel whose values were all deleted (a mistaken staging) stayed on the timeline, in the
   Overview's events and as the summary's "last lab panel". Migration 0015 keeps a panel on
   `health_timeline` only while one of its values is not deleted.
@@ -126,8 +128,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   Swiss, German and Spanish forms print them, were stored unmapped with no critical flag and no
   alert. "G/L" and "T/L" (10^12/L) are now recognised by their capital letter; for a marker
   measured in g/L (haemoglobin), "G/L" still reads as grams. A critical-watch marker whose unit
-  can't belong to it (potassium in %) is now flagged "critical check impossible" and alerted,
-  not only stored unmapped.
+  can't belong to it (potassium in %) is now flagged "critical check impossible" and alerted, and
+  the flag is kept on the row, so the summary and the weekly report keep it alarming until it is
+  mapped.
 - **Approving a value printed as a limit removed every warning.** Approving a ">5" potassium
   (range 3.5–5.1) moved it out of the pending queue, and with it out of the summary and the
   weekly report, which then said `"stable": true`. Approved values the critical check couldn't
@@ -148,7 +151,8 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Paracetamol on the medication list was found only by a few generic spellings, so brands
   (Gelocatil, Panadol, Efferalgan, Dafalgan, Termalgin, Tylenol, Apiretal, Frenadol, Calpol,
   Xumadol, Perfalgan) and "Acetaminofén" got no daily-total check at all. Names are now matched
-  as whole words, without accents, and by ATC code (N02BE01 / N02BE51 / N02BE71).
+  anywhere in the name ("Парацетамолу таблетки", "Paracetamolratiopharm"), without accents, and
+  by ATC code (N02BE01 / N02BE51 / N02BE71).
 - `check_medication_safety`: `planned_tests` were case-sensitive — "TSH" gave no biotin warning.
 - MCP tools no longer fail with a raw database error (and the SQL) on bad input: a non-UUID id,
   an impossible date ("2026-02-30"), a string longer than its column or a constraint violation
