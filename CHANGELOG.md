@@ -6,6 +6,17 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added
+- `get_open_results` (MCP tool): lab markers whose latest approved value is out of range and
+  that nothing approved has measured since, oldest first, with since when they have been out of
+  range in a row and whether a newer value waits for review (its number is not shown).
+  `prepare_doctor_visit` gains the same list as `still_out_of_range`: its `recent_abnormal`
+  also lists values re-measured in range since. The Overview's out-of-range table says the same
+  in a Note column ("Out of range 3 times in a row, since 2025-05-27").
+- Browser UI: print styles (always the light palette, no navigation or controls, tables in
+  full; charts are repainted light for the print), a loading placeholder for pages that take
+  more than 200 ms, and no animation under `prefers-reduced-motion`.
+
 ### Changed
 - Critical-value messages in tool output and alerts are in English by default, with Ukrainian
   and Spanish available through `HEALTH_OS_LANG` (`en` / `uk` / `es`). They were Ukrainian
@@ -20,6 +31,13 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   `observation_types.name_uk` need to use the new tables (#52).
 
 ### Fixed
+- A lab panel whose values were all deleted (a mistaken staging) stayed on the timeline, in the
+  Overview's events and as the summary's "last lab panel". Migration 0015 keeps a panel on
+  `health_timeline` only while one of its values is not deleted.
+- Browser UI: "high" and "critical" were the same red; red is now for critical only and high is
+  a burnt orange. Form controls' edges reach 3:1 contrast (they were about 1.4:1). The range on
+  a marker's chart has a solid edge at its limits. On a phone, a wide table keeps its first
+  column in view while scrolling sideways.
 - Browser UI: the small charts stretched any change over their full height, so the demo's weight
   going from 68.35 to 68.4 kg was drawn as a steep climb. The Overview tiles and the Labs
   sparklines now span at least 5% of the values.
