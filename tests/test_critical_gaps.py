@@ -192,7 +192,7 @@ def test_approving_only_unmapped_rows_is_an_error_that_lists_them(conn, user_id)
 
 def test_pending_view_shows_a_limit_as_a_limit(conn, user_id):
     _stage_limit_potassium(conn, user_id)
-    [row] = q.view_rows(conn, user_id, "pending")  # = list_pending_reviews
+    [row] = q.view_rows(conn, user_id, "pending")["rows"]  # = list_pending_reviews
     assert row["comparator"] == ">" and float(row["value_numeric"]) == 5.0
     assert "notes" in row
 
