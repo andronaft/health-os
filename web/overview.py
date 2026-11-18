@@ -117,16 +117,24 @@ def _pending_row(p, names: dict) -> dict:
             "limit": bool(p["limit_only"])}
 
 
-def _critical(markers: list[dict], pending, names: dict, lang: str, conn) -> list[dict]:
-    """Critical values first (approved or not), with the escalation text from safety/."""
+def _critical(markers: list[dict], pending, names: dict, lang: str, conn,
+              unverifiable: list[dict] = ()) -> list[dict]:
+    """Critical values first (approved or not), with the escalation text from safety/. An
+    approved value the critical check couldn't settle (a limit, an unconverted unit) is here
+    too: approving it was no check."""
     wanted = [m for m in markers if m["status"] == "critical"]
     alarming = [p for p in pending if is_alarming(p)]
-    if not wanted and not alarming:
+    if not wanted and not alarming and not unverifiable:
         return []
     message_uk = {t.type_code: t.message_uk for t in load_thresholds(conn)}
     rows = [{**_marker_row(m, names), "pending": False, "unverifiable": False,
              "message": message_for(m["type_code"], message_uk.get(m["type_code"]), lang)}
             for m in wanted]
+    rows += [{"code": u["code"], "name": names.get(u["code"], u["code"]), "category": "lab",
+              "value": u["value"], "comparator": u["comparator"], "text": None,
+              "unit": u["unit"], "at": u["effective_at"], "pending": False,
+              "unverifiable": True, "limit": u["comparator"] is not None, "message": None}
+             for u in unverifiable]
     for p in alarming:
         critical = p["status"] == "critical"
         rows.append({**_pending_row(p, names), "pending": True,
@@ -194,7 +202,8 @@ def overview(conn, lang: str = "en") -> dict:
             "last_panel_pending": last_panel_pending,
         },
         "attention": {
-            "critical": _critical(markers, pending, names, lang, conn),
+            "critical": _critical(markers, pending, names, lang, conn,
+                                  facts["unverifiable_approved"]),
             "disclaimer": DISCLAIMER,
             "pending": {"total": len(pending),
                         "unmapped": sum(bool(p["unmapped"]) for p in pending),

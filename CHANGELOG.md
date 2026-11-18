@@ -34,6 +34,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - A lab panel whose values were all deleted (a mistaken staging) stayed on the timeline, in the
   Overview's events and as the summary's "last lab panel". Migration 0015 keeps a panel on
   `health_timeline` only while one of its values is not deleted.
+- Browser UI: an approved value whose critical check is impossible (a limit like ">5"
+  potassium, or a unit that wasn't converted) is shown in the Critical values block at the top
+  of the Overview, like the health summary shows it: approving it was not a check.
 - Browser UI: "high" and "critical" were the same red; red is now for critical only and high is
   a burnt orange. Form controls' edges reach 3:1 contrast (they were about 1.4:1). The range on
   a marker's chart has a solid edge at its limits. On a phone, a wide table keeps its first
