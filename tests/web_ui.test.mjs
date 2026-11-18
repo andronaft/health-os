@@ -386,3 +386,9 @@ test("counts read as one or many", () => {
   assert.equal(tn("labs.pending_note", { n: 2 }).startsWith("2 lab values are"), true);
   assert.equal(tn("labs.detail.unconverted", { n: 1, unit: "g/L" }).startsWith("1 value could not"), true);
 });
+
+test("a value given only as a limit says why the critical check is impossible", () => {
+  assert.equal(pendingNote({ unverifiable: true, limit: true }), "Only a limit on the form: critical check impossible");
+  assert.equal(pendingNote({ unverifiable: true, limit: false }), "Unit not recognized: critical check impossible");
+  assert.equal(pendingNote({ critical: true, limit: true }), "Critical: see the top of this page");
+});
