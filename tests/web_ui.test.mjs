@@ -288,12 +288,15 @@ test("the history is a row of numbers with dates at its edges and ┊ at a long 
   // the design's check: LDL reads "06·24 2.9 … ┊ 3.8 09·26"
   const ldl = {
     name: "LDL cholesterol",
+    id: "o5", // the latest value's
+    at: "2026-09-03T08:00:00+00:00",
+    history_total: 5,
     history: [
-      { at: "2024-06-12T08:00:00+00:00", value: 2.9, comparator: null },
-      { at: "2024-12-02T08:00:00+00:00", value: 3.1, comparator: null },
-      { at: "2025-05-20T08:00:00+00:00", value: 3.3, comparator: null },
-      { at: "2025-11-04T08:00:00+00:00", value: 3.5, comparator: null },
-      { at: "2026-09-03T08:00:00+00:00", value: 3.8, comparator: null },
+      { id: "o1", at: "2024-06-12T08:00:00+00:00", value: 2.9, comparator: null },
+      { id: "o2", at: "2024-12-02T08:00:00+00:00", value: 3.1, comparator: null },
+      { id: "o3", at: "2025-05-20T08:00:00+00:00", value: 3.3, comparator: null },
+      { id: "o4", at: "2025-11-04T08:00:00+00:00", value: 3.5, comparator: null },
+      { id: "o5", at: "2026-09-03T08:00:00+00:00", value: 3.8, comparator: null },
     ],
   };
   const row = numberRow(ldl);
@@ -303,15 +306,32 @@ test("the history is a row of numbers with dates at its edges and ┊ at a long 
   assert.equal(row.unit, null);
   assert.equal(row.label, "LDL cholesterol, the last 5 approved values, oldest first: 2.9 (2024-06-12); 3.1 (2024-12-02); "
     + "3.3 (2025-05-20); 3.5 (2025-11-04); more than 9 months later, 3.8 (2026-09-03)");
-  // older values than the row shows: it starts with "…" and the label says how many in all
-  const longer = numberRow({ ...ldl, n: 12, first_at: "2020-01-02T00:00:00+00:00" });
+  // older numbers than the row shows: it starts with "…" and the label says how many in all;
+  // results in words don't count (n counts every value, history_total only numbers)
+  const longer = numberRow({ ...ldl, history_total: 12 });
   assert.equal(longer.more, true);
-  assert.match(longer.label, /12 since 2020-01-02$/);
+  assert.match(longer.label, /12 values with a number in all$/);
   assert.equal(row.more, false);
+  assert.equal(numberRow({ ...ldl, n: 9 }).more, false);
+  assert.equal(row.latestApart, false);
   // one value: one date; none: no row
   assert.deepEqual([numberRow({ name: "x", history: [ldl.history[0]] }).to, numberRow({ name: "x", history: [] })], ["", null]);
   // in the row's own unit when the latest form printed another
   assert.match(numberRow({ ...ldl, history_unit: "mmol/L" }).label, /values in mmol\/L/);
+});
+
+test("the row bolds the latest only when it is the marker's latest value", () => {
+  // the latest is a result in words (or in a unit with no conversion): it has no number in the
+  // row, so the row's last number is an older one and must not pass for the latest
+  const history = [
+    { id: "a", at: "2025-01-10T08:00:00+00:00", value: 5.1, comparator: null },
+    { id: "b", at: "2025-06-10T08:00:00+00:00", value: 5.4, comparator: null },
+  ];
+  const row = numberRow({ name: "Glucose", id: "c", at: "2026-02-01T08:00:00+00:00", history, history_total: 2 });
+  assert.deepEqual(row.items.map((item) => item.last), [false, false]);
+  assert.equal(row.latestApart, true);
+  assert.match(row.label, /The latest value, of 2026-02-01, is not in this row/);
+  assert.equal(numberRow({ name: "Glucose", id: "b", history, history_total: 2 }).items[1].last, true);
 });
 
 test("the row: months and pauses are calendar months, numbers as printed or to 3 digits", () => {
@@ -319,10 +339,21 @@ test("the row: months and pauses are calendar months, numbers as printed or to 3
   assert.equal(farApart("2025-01-31", "2025-10-31"), false); // 9 months exactly is not more
   assert.equal(farApart("2025-01-31", "2025-11-01"), true);
   assert.equal(farApart("2025-12-15", "2026-09-16"), true); // across a year
+  // a day the target month lacks is its last day: 31 May + 9 months is 28 February
+  assert.equal(farApart("2025-05-31", "2026-02-28"), false);
+  assert.equal(farApart("2025-05-31", "2026-03-01"), true);
+  assert.equal(farApart("2023-05-31", "2024-03-01"), true); // 29 February in a leap year
   assert.equal(rowNumber({ value: 3.8, comparator: null }), "3.8");
   assert.equal(rowNumber({ value: 145.3, comparator: null }), "145.3");
   assert.equal(rowNumber({ value: 4.9959, comparator: null }), "5"); // converted to the row's unit
   assert.equal(rowNumber({ value: 0.0123, comparator: null }), "0.0123");
+  // never a digit that wasn't measured: whole numbers and 2-decimal values stay as printed
+  assert.equal(rowNumber({ value: 12345, comparator: null }), "12345");
+  assert.equal(rowNumber({ value: 145.35, comparator: null }), "145.35");
+  assert.equal(rowNumber({ value: 79.56, comparator: null }), "79.56");
+  assert.equal(rowNumber({ value: 123.456, comparator: null }), "123");
+  assert.equal(rowNumber({ value: 1234.5678, comparator: null }), "1235");
+  assert.equal(rowNumber({ value: 0.012345, comparator: null }), "0.0123");
   assert.equal(rowNumber({ value: 5, comparator: "<" }), "<5"); // a limit is not a value
 });
 
@@ -476,7 +507,7 @@ test("counts read as one or many", () => {
 // ---- small charts don't exaggerate; events and links -----------------------------------------
 
 // ---- where a value comes from (the drawer) and the range bar (#64) ----------------------------
-import { BAND_FROM, BAND_TO, rangeBar, rangePosition, trackDomain } from "../web/static/pages/range-model.js";
+import { BAND_FROM, BAND_TO, rangeBar, rangeMark, rangePosition, trackDomain } from "../web/static/pages/range-model.js";
 import {
   canonicalRangeText, conversionText, defaultRangeText, documentText, panelText, rangeStatusText, rangeText,
   reviewLines, valueCellView,
@@ -549,6 +580,27 @@ test("the range bar: a limit is above only when the limit itself is past the ran
   assert.equal(rangePosition(30, "<", 30, 400), "below");
   assert.equal(rangePosition(30, "<=", 30, 400), "unknown");
   assert.equal(rangePosition(500, "<", 30, 400), "unknown");
+});
+
+test("the ruler's mark: ‼ and the word for a critical value, a chevron beside a limit", () => {
+  const range = { ref_min: 3.9, ref_max: 5.6, unit: "mmol/L" };
+  const high = rangeBar({ ...range, value: 6.2 });
+  assert.deepEqual(rangeMark(high, { status: "high" }), { text: "▲", critical: false, label: high.label });
+  // the status travels with the row: a critical value is ‼, never an orange ▲, and says so
+  const critical = rangeMark(high, { status: "critical" });
+  assert.deepEqual([critical.text, critical.critical], ["‼", true]);
+  assert.match(critical.label, /\(critical\)$/);
+  // pending wins: it is not a fact yet
+  assert.deepEqual([rangeMark(high, { status: "critical" }, { pending: true }).text,
+    rangeMark(high, { status: "critical" }, { pending: true }).critical], ["◌", false]);
+  // a limit is not an exact value: "<0.5" is not drawn like 0.5
+  const exact = rangeMark(rangeBar({ ref_min: 0, ref_max: 5, value: 0.5 }), {});
+  const limit = rangeMark(rangeBar({ ref_min: 0, ref_max: 5, value: 0.5, comparator: "<" }), {});
+  assert.deepEqual([exact.text, limit.text], ["●", "‹●"]);
+  assert.equal(rangeMark(rangeBar({ ref_min: 30, ref_max: 400, value: 450, comparator: ">" }), {}).text, "▲›");
+  // off the bar: a double chevron at the edge
+  assert.equal(rangeMark(rangeBar({ ...range, value: 60 }), {}).text, "▲»");
+  assert.equal(rangeMark(rangeBar({ ...range, value: -40 }), {}).text, "«▼");
 });
 
 test("the range bar: no range, or a result in words, draws nothing", () => {

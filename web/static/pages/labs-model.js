@@ -52,55 +52,72 @@ export function monthYear(iso) {
   return day ? `${day.slice(5, 7)}·${day.slice(2, 4)}` : "";
 }
 
-/** True when `later` is more than `months` calendar months after `earlier`. */
+/**
+ * True when `later` is more than `months` calendar months after `earlier`. A day the target month
+ * doesn't have is its last day: 31 May + 9 months is 29 February, not 2 March.
+ */
 export function farApart(earlier, later, months = GAP_MONTHS) {
   const [y, m, d] = formatDate(earlier).split("-").map(Number);
-  const limit = Date.UTC(y, m - 1 + months, d);
+  const lastDay = new Date(Date.UTC(y, m - 1 + months + 1, 0)).getUTCDate();
+  const limit = Date.UTC(y, m - 1 + months, Math.min(d, lastDay));
   const [y2, m2, d2] = formatDate(later).split("-").map(Number);
   return Date.UTC(y2, m2 - 1, d2) > limit;
 }
 
 /**
- * A number of the row: as printed when it is short ("3.8", "145.3"), else to 3 significant digits
- * (a value converted to the row's unit: 4.9959 → "5"), with its comparator ("<5" is not 5).
+ * A number of the row, with its comparator ("<5" is not 5). As stored when it has at most 2
+ * decimals, as forms print them ("3.8", "145.35", "12345": a whole number is never rounded);
+ * a longer fraction comes from a unit conversion and is cut to 3 significant digits, never
+ * fewer than its whole part (4.9959 → "5", 0.012345 → "0.0123", 123.456 → "123").
  */
 export function rowNumber({ value, comparator }) {
-  const plain = String(value);
-  const digits = plain.replace(/^-/, "").replace(".", "").replace(/^0+/, "").length;
-  const shown = digits <= 4 ? plain : String(Number(value.toPrecision(3)));
+  const decimals = (String(value).split(".")[1] ?? "").length;
+  let shown = String(value);
+  if (decimals > 2) {
+    const whole = Math.abs(Math.trunc(value));
+    shown = whole >= 100 ? String(Math.round(value)) : String(Number(value.toPrecision(3)));
+  }
   return `${comparator ?? ""}${shown}`;
 }
 
 /**
  * The row of a marker's latest approved values, oldest first:
  *   { from: "06·24", to: "09·26", items: [{ text, at, gap, last }], more, unit, label }
- * `gap` marks a value more than GAP_MONTHS after the one before it; `last` the latest value (the
- * one the status is about). `more` is true when there are older values than the row shows (it then
- * starts with "…"); `unit` is set only when the row is not in the latest value's unit.
+ * `gap` marks a value more than GAP_MONTHS after the one before it; `last` the marker's latest
+ * value (the one the status is about), only if it is in the row: a latest result in words or in a
+ * unit with no conversion has no number here, and then `latestApart` is true and no number is
+ * bold. `more` is true when there are older numbers than the row shows (it then starts with "…");
+ * `unit` is set only when the row is not in the latest value's unit.
  * null when there is nothing to show.
  */
 export function numberRow(marker) {
   const points = marker.history ?? [];
   if (!points.length) return null;
+  const latestApart = points.at(-1).id !== marker.id;
   const items = points.map((p, i) => ({
     text: rowNumber(p),
     at: p.at,
     gap: i > 0 && farApart(points[i - 1].at, p.at),
-    last: i === points.length - 1,
+    last: !latestApart && i === points.length - 1,
   }));
   const unit = marker.history_unit ?? null;
   const values = items.map((item) =>
     `${item.gap ? `${t("labs.row.gap", { months: GAP_MONTHS })}, ` : ""}${item.text} (${formatDate(item.at)})`);
-  const more = (marker.n ?? 0) > items.length;
-  const label = t(unit ? "labs.row.label_unit" : "labs.row.label",
-    { name: marker.name, n: items.length, unit: unit ?? "", values: values.join("; ") });
+  const more = (marker.history_total ?? items.length) > items.length;
+  const label = [
+    t(unit ? "labs.row.label_unit" : "labs.row.label",
+      { name: marker.name, n: items.length, unit: unit ?? "", values: values.join("; ") }),
+    more && t("labs.row.more", { n: marker.history_total }),
+    latestApart && t("labs.row.latest_apart", { date: formatDate(marker.at) }),
+  ].filter(Boolean).join(". ");
   return {
     from: monthYear(points[0].at),
     to: points.length > 1 ? monthYear(points.at(-1).at) : "",
     items,
     more,
+    latestApart,
     unit,
-    label: more ? `${label}. ${historyText(marker)}` : label,
+    label,
   };
 }
 

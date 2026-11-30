@@ -38,6 +38,7 @@ function historyRow(marker) {
       el("span", { class: "labs-row-date" }, row.from),
       ...numbers,
       row.to && el("span", { class: "labs-row-date" }, row.to),
+      row.latestApart && el("span", { class: "labs-row-gap" }, "→"),
       row.unit && el("span", { class: "labs-row-unit" }, row.unit)));
 }
 
@@ -177,7 +178,7 @@ function valuesTable(data) {
         sortable: false,
         value: (row) => formatRange(row.original),
         render: (row) => (formatRange(row.original)
-          ? el("span", { class: "range-cell" }, rangeBarElement(row.original, { pending: row.pending }), " ", formatRange(row.original))
+          ? el("span", { class: "range-cell" }, rangeBarElement({ ...row.original, status: row.status }, { pending: row.pending }), " ", formatRange(row.original))
           : ""),
       },
       {
@@ -189,6 +190,8 @@ function valuesTable(data) {
     ],
   });
 }
+
+let repaintOnTheme = null;
 
 async function drawDetail(chartBox, toggle, data) {
   const { drawChart, tokenColor } = await import("../chart.js"); // 1 MB: only when there is a chart
@@ -208,11 +211,12 @@ async function drawDetail(chartBox, toggle, data) {
     toggle.addEventListener("change", redraw);
   }
   // the points and the ruler carry the theme's own colours: a theme switch (or printing, which
-  // switches to light) repaints them, until the user leaves the page
-  document.addEventListener("themechange", function repaint() {
-    if (!chartBox.isConnected || instance.isDisposed()) document.removeEventListener("themechange", repaint);
-    else redraw();
-  });
+  // switches to light) repaints them. One listener at a time: the next chart drawn replaces it
+  if (repaintOnTheme) document.removeEventListener("themechange", repaintOnTheme);
+  repaintOnTheme = () => {
+    if (chartBox.isConnected && !instance.isDisposed()) redraw();
+  };
+  document.addEventListener("themechange", repaintOnTheme);
   return instance;
 }
 

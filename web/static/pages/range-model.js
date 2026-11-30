@@ -3,9 +3,10 @@
 //
 // The value and the range are the form's own, in the form's unit: a bar never mixes units.
 // The track spans the range plus half of it on each side; a value past the margin is drawn at the
-// edge with an arrow ("clamped"), so a value 10× the limit doesn't squash the range to a line.
-// A limit (">600") is drawn at the limit with an arrow the way it points; it is "above" only when
-// the limit itself is past the range, and "unknown" when the true value could be either side.
+// edge with a double chevron ("clamped": "▲»"), so a value 10× the limit doesn't squash the range
+// to a line. A limit (">600") is drawn at the limit with a chevron the way it points ("▲›",
+// "‹●"); it is "above" only when the limit itself is past the range, and "unknown" when the true
+// value could be either side. range-bar.js draws the marks.
 
 import { formatRange, formatValue } from "../components.js";
 import { t } from "../strings.js";
@@ -107,4 +108,22 @@ export function rangeBar({ value, comparator = null, text = null, unit = null, r
     label: t(key, { value: shown, range: unit ? `${range} ${unit}` : range })
       + (clamped ? ` ${t(`range.far_${clamped}`)}` : ""),
   };
+}
+
+/**
+ * What the bar's mark shows and says, from rangeBar()'s result and the row: the shape (◌ pending,
+ * ‼ critical — row.status — else ▲▼●○), a chevron beside a limit ("‹●" for "<0.5", "▲›" for
+ * ">600"), a double one at the edge for a value off the bar ("▲»"); the label adds "pending" or
+ * "critical". { text, critical, label }
+ */
+export function rangeMark(bar, { status = null } = {}, { pending = false } = {}) {
+  const critical = !pending && status === "critical";
+  const shape = pending ? "◌" : critical ? "‼" : bar.mark;
+  const text = [
+    bar.clamped === "low" && "«", bar.limit?.startsWith("<") && "‹", shape,
+    bar.limit?.startsWith(">") && "›", bar.clamped === "high" && "»",
+  ].filter(Boolean).join("");
+  const label = pending ? `${bar.label} (${t("status.pending")})`
+    : critical ? `${bar.label} (${t("status.critical")})` : bar.label;
+  return { text, critical, label };
 }

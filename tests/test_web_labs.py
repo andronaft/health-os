@@ -6,6 +6,7 @@ import contextlib
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
+from sqlalchemy import text
 from starlette.testclient import TestClient
 
 import web.app
@@ -90,6 +91,7 @@ def test_the_row_of_numbers_is_the_latest_approved_values_oldest_first(conn, use
     assert values[-1] == pytest.approx(4.0 + (ROW_POINTS + 2) / 10)
     assert 9.9 not in values and row["n"] == ROW_POINTS + 3 and row["pending"] == 1
     assert row["history_unit"] is None  # the same unit as the latest value: not repeated
+    assert row["history_total"] == ROW_POINTS + 3 and row["history"][-1]["id"] == row["id"]
 
 
 def test_the_row_keeps_a_limit_and_says_its_unit_when_the_form_printed_another(conn, user_id, get):
@@ -102,7 +104,21 @@ def test_the_row_keeps_a_limit_and_says_its_unit_when_the_form_printed_another(c
     ingest_observation(conn, user_id, "CRP", 5, "mg/L", comparator="<", effective_at=_days_ago(10),
                        ref_min=0, ref_max=5, review_status="approved")
     crp = _by_code(get("labs")["markers"])["crp"]
-    assert crp["history"] == [{"at": crp["at"], "value": 5, "comparator": "<"}]  # "<5", not 5
+    assert crp["history"] == [{"id": crp["id"], "at": crp["at"], "value": 5, "comparator": "<"}]
+
+
+def test_a_latest_value_without_a_number_in_the_row_is_not_in_it(conn, user_id, get):
+    # the page bolds the row's last number only if its id is the latest's: a later result in a
+    # unit with no conversion has no number there, and the older number must not pass for it
+    _glucose(conn, user_id, 5.0, days_ago=40)
+    later = _glucose(conn, user_id, 6.0, days_ago=10)
+    # as stored when a form's unit has no conversion: the printed number, no canonical value
+    conn.execute(text("UPDATE observations SET value_canonical = NULL WHERE id = :id"),
+                 {"id": later.observation_id})
+    [row] = get("labs")["markers"]
+    assert row["id"] == later.observation_id and row["value"] == 6.0
+    assert row["history"][-1]["value"] == 5.0 and row["history"][-1]["id"] != row["id"]
+    assert row["history_total"] == 1 and row["n"] == 2
 
 
 def test_the_matrix_has_the_latest_days_oldest_first_and_no_pending_value(demo, get):

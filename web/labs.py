@@ -55,23 +55,28 @@ def _kinds(conn) -> dict[str, tuple[str | None, str | None]]:
     return {code: (specimen, unit) for code, specimen, unit in rows.all()}
 
 
-def _history(conn, uid) -> dict[str, list[dict]]:
-    """The table's row of numbers: each marker's latest ROW_POINTS approved values, oldest first,
-    in its canonical unit (forms of different labs may print different units), with the comparator
-    a limit was printed with: "<5" is not 5."""
+def _history(conn, uid) -> tuple[dict[str, list[dict]], dict[str, int]]:
+    """The table's row of numbers: each marker's latest ROW_POINTS approved values that have a
+    number in its canonical unit (forms of different labs may print different units), oldest
+    first, with the comparator a limit was printed with ("<5" is not 5) and the id, so the page can
+    tell whether the marker's latest value is among them (a result in words or in a unit with no
+    conversion is not). Also how many such values each marker has in all."""
     rows = conn.execute(text(
-        """SELECT type_code, effective_at, value_canonical, comparator FROM (
-               SELECT type_code, effective_at, value_canonical, comparator,
-                      row_number() OVER (PARTITION BY type_code ORDER BY effective_at DESC) AS rn
+        """SELECT type_code, id::text AS id, effective_at, value_canonical, comparator, total FROM (
+               SELECT type_code, id, effective_at, value_canonical, comparator,
+                      row_number() OVER (PARTITION BY type_code ORDER BY effective_at DESC) AS rn,
+                      count(*) OVER (PARTITION BY type_code) AS total
                FROM v_observations
                WHERE user_id = :u AND category = :c AND value_canonical IS NOT NULL) recent
            WHERE rn <= :n ORDER BY type_code, effective_at"""),
         {"u": uid, "c": LAB, "n": ROW_POINTS}).all()
-    out = defaultdict(list)
-    for code, at, value, comparator in rows:
+    out, totals = defaultdict(list), {}
+    for code, oid, at, value, comparator, total in rows:
+        totals[code] = total
         if _number(value) is not None:
-            out[code].append({"at": at, "value": _number(value), "comparator": comparator})
-    return out
+            out[code].append({"id": oid, "at": at, "value": _number(value),
+                              "comparator": comparator})
+    return out, totals
 
 
 def _row_unit(unit: str | None, canonical_unit: str | None) -> str | None:
@@ -121,7 +126,7 @@ def lab_index(conn, lang: str = "en") -> dict:
         return {"markers": [], "pending": 0, "matrix": {"dates": [], "older_dates": 0, "rows": []}}
     names = q.marker_names(conn, lang)
     kinds = _kinds(conn)
-    history = _history(conn, uid)
+    history, history_totals = _history(conn, uid)
     pending = _pending_counts(conn, uid)
     markers = [{
         "id": m["id"],  # the latest value's: what the drawer opens
@@ -137,6 +142,7 @@ def lab_index(conn, lang: str = "en") -> dict:
         "first_at": m["first_at"],
         "pending": pending.get(m["type_code"], 0),
         "history": history.get(m["type_code"], []),
+        "history_total": history_totals.get(m["type_code"], 0),
         "history_unit": _row_unit(m["unit"], kinds.get(m["type_code"], (None, None))[1]),
     } for m in q.markers(conn, uid, category=LAB)]
     return {
