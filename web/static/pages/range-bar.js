@@ -1,5 +1,6 @@
-// The range bar (#64): a small inline bar with the reference range as a band and the value as a
-// mark. Plain DOM and CSS (styles.css, "the range bar"); what it says is range-model.js's.
+// The form's ruler (#64, design PR 3): a small inline bar with the reference range as a grey band
+// and the value as a shape on it — ▲ above, ▼ below, ● inside, ‼ critical, ◌ not reviewed yet.
+// Plain DOM and CSS (styles.css, "the form's ruler"); what it says is range-model.js's.
 // Positions are set through the CSSOM (node.style.left): the CSP blocks a style attribute, not
 // that.
 
@@ -9,7 +10,8 @@ import { rangeBar } from "./range-model.js";
 
 /**
  * The bar for a value with its form's range; "" when there is nothing to draw. A pending value's
- * mark is hollow and dashed, like every pending value: it is not a fact yet.
+ * mark is the pencil circle ◌, like every pending value: it is not a fact yet. A critical value
+ * (row.status) is ‼, whichever side it is on.
  */
 export function rangeBarElement(row, { wide = false, pending = false } = {}) {
   const bar = rangeBar(row);
@@ -21,11 +23,13 @@ export function rangeBarElement(row, { wide = false, pending = false } = {}) {
   });
   band.style.left = `${bar.band.from}%`;
   band.style.width = `${Math.max(0, bar.band.to - bar.band.from)}%`;
+  const critical = !pending && row.status === "critical";
   const mark = el("span", {
     class: "range-bar-mark",
     "data-clamped": bar.clamped,
     "data-limit": bar.limit && (bar.limit.startsWith(">") ? "above" : "below"),
-  });
+    "data-critical": critical,
+  }, pending ? "◌" : critical ? "‼" : bar.mark);
   mark.style.left = `${bar.at}%`;
   return el("span", {
     class: wide ? "range-bar range-bar-wide" : "range-bar",

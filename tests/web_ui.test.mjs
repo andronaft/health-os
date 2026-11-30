@@ -16,7 +16,8 @@ import {
 } from "../web/static/pages/overview-model.js";
 import {
   baselineText, cellText, detailOption, filterMarkers, historyText, isOutOfRange, pointText,
-  qualitative, qualitativeOption, sparkPoints, specimenOptions, specimenWord, tableRows, tn, trendLines,
+  farApart, monthYear, numberRow, pointSymbol, qualitative, qualitativeOption, rangeSteps, rowNumber,
+  specimenOptions, specimenWord, statusMark, tableRows, tn, trendLines,
   unconverted,
 } from "../web/static/pages/labs-model.js";
 import { printedAs, sourceMeta, sourceTitle } from "../web/static/pages/review-model.js";
@@ -263,7 +264,7 @@ const point = (at, value, extra = {}) => ({
   ...extra,
 });
 
-const marker = (code, status, specimen = "serum") => ({ code, name: code, status, specimen, spark: [] });
+const marker = (code, status, specimen = "serum") => ({ code, name: code, status, specimen, history: [] });
 
 test("the out-of-range filter keeps low, high and critical; the specimen filter one specimen", () => {
   const markers = [marker("a", "normal"), marker("b", "high"), marker("c", "low", "whole_blood"),
@@ -283,12 +284,57 @@ test("the history column counts values and says since when", () => {
   assert.equal(historyText({ n: 1, first_at: "2026-01-02T00:00:00+00:00", at: "2026-01-02T00:00:00+00:00" }), "1, on 2026-01-02");
 });
 
-test("sparkline points: by date across, higher values up, a flat or single series in the middle", () => {
-  const pts = sparkPoints([{ at: "2026-01-01", value: 1 }, { at: "2026-01-03", value: 3 }, { at: "2026-01-02", value: 2 }], 100, 20, 0);
-  assert.deepEqual(pts, [[0, 20], [100, 0], [50, 10]]);
-  assert.deepEqual(sparkPoints([{ at: "2026-01-01", value: 7 }], 100, 20), [[50, 10]]);
-  assert.deepEqual(sparkPoints([{ at: "2026-01-01", value: 7 }, { at: "2026-01-02", value: 7 }], 100, 20, 0).map(([, y]) => y), [10, 10]);
-  assert.deepEqual(sparkPoints([], 100, 20), []);
+test("the history is a row of numbers with dates at its edges and ┊ at a long pause", () => {
+  // the design's check: LDL reads "06·24 2.9 … ┊ 3.8 09·26"
+  const ldl = {
+    name: "LDL cholesterol",
+    history: [
+      { at: "2024-06-12T08:00:00+00:00", value: 2.9, comparator: null },
+      { at: "2024-12-02T08:00:00+00:00", value: 3.1, comparator: null },
+      { at: "2025-05-20T08:00:00+00:00", value: 3.3, comparator: null },
+      { at: "2025-11-04T08:00:00+00:00", value: 3.5, comparator: null },
+      { at: "2026-09-03T08:00:00+00:00", value: 3.8, comparator: null },
+    ],
+  };
+  const row = numberRow(ldl);
+  const visible = [row.from, ...row.items.flatMap((item) => [item.gap ? "┊" : null, item.text].filter(Boolean)), row.to].join(" ");
+  assert.equal(visible, "06·24 2.9 3.1 3.3 3.5 ┊ 3.8 09·26");
+  assert.deepEqual(row.items.map((item) => item.last), [false, false, false, false, true]); // the latest in bold
+  assert.equal(row.unit, null);
+  assert.equal(row.label, "LDL cholesterol, the last 5 approved values, oldest first: 2.9 (2024-06-12); 3.1 (2024-12-02); "
+    + "3.3 (2025-05-20); 3.5 (2025-11-04); more than 9 months later, 3.8 (2026-09-03)");
+  // older values than the row shows: it starts with "…" and the label says how many in all
+  const longer = numberRow({ ...ldl, n: 12, first_at: "2020-01-02T00:00:00+00:00" });
+  assert.equal(longer.more, true);
+  assert.match(longer.label, /12 since 2020-01-02$/);
+  assert.equal(row.more, false);
+  // one value: one date; none: no row
+  assert.deepEqual([numberRow({ name: "x", history: [ldl.history[0]] }).to, numberRow({ name: "x", history: [] })], ["", null]);
+  // in the row's own unit when the latest form printed another
+  assert.match(numberRow({ ...ldl, history_unit: "mmol/L" }).label, /values in mmol\/L/);
+});
+
+test("the row: months and pauses are calendar months, numbers as printed or to 3 digits", () => {
+  assert.equal(monthYear("2026-09-03T08:00:00+00:00"), "09·26");
+  assert.equal(farApart("2025-01-31", "2025-10-31"), false); // 9 months exactly is not more
+  assert.equal(farApart("2025-01-31", "2025-11-01"), true);
+  assert.equal(farApart("2025-12-15", "2026-09-16"), true); // across a year
+  assert.equal(rowNumber({ value: 3.8, comparator: null }), "3.8");
+  assert.equal(rowNumber({ value: 145.3, comparator: null }), "145.3");
+  assert.equal(rowNumber({ value: 4.9959, comparator: null }), "5"); // converted to the row's unit
+  assert.equal(rowNumber({ value: 0.0123, comparator: null }), "0.0123");
+  assert.equal(rowNumber({ value: 5, comparator: "<" }), "<5"); // a limit is not a value
+});
+
+test("a status is a shape and a word; in range is not silent and not a pill, no range says so", () => {
+  assert.deepEqual(statusMark("high"), { key: "high", shape: "▲", word: "high" });
+  assert.deepEqual(statusMark("low"), { key: "low", shape: "▼", word: "low" });
+  assert.deepEqual(statusMark("normal"), { key: "normal", shape: "●", word: "in range" });
+  assert.deepEqual(statusMark("critical"), { key: "critical", shape: "‼", word: "critical" });
+  assert.deepEqual(statusMark("pending"), { key: "pending", shape: "◌", word: "pending" });
+  assert.equal(statusMark(null, { ref_min: null, ref_max: null }).word, "no range");
+  assert.equal(statusMark(null, { ref_min: 0, ref_max: 5 }).word, "no status"); // a limit it can't place
+  assert.equal(statusMark("weird").key, "unknown");
 });
 
 test("a matrix cell shows the value without its unit, with its comparator", () => {
@@ -340,38 +386,60 @@ test("the tooltip gives the form's value and range, and says a pending value is 
   assert.match(pointText(odd, "mmol/L"), /cannot be drawn in this unit/);
 });
 
-test("the detail chart: a band per approved point, pending values hollow and apart", () => {
+test("the detail chart: the form's ruler steps in time, shapes say the status, pending apart", () => {
   const data = {
     name: "Glucose",
     unit: "mmol/L",
     points: [
       point("2026-01-01", 5.0, { range: { min: 3.9, max: 5.6, unconverted: false } }),
-      point("2026-02-01", 5.4, { range: { min: 4.1, max: null, unconverted: false } }),
+      point("2026-01-15", 5.2, { range: { min: 3.9, max: 5.6, unconverted: false } }),
+      point("2026-02-01", 5.4, { status: "high", range: { min: null, max: 5.0, unconverted: false } }),
       point("2026-03-01", 5.1, { range: { min: null, max: null, unconverted: true } }),
       point("2026-04-01", null, { original: { value: 95, unit: "furlongs" } }), // not convertible
     ],
     pending: [point("2026-05-01", 9.9, { pending: true })],
     baseline: { n: 3, min_n: 5, mean: null, low: null, high: null, sigmas: 2 },
   };
-  const option = detailOption(data, { colors: { band: "green", baseline: "orange", pending: "grey" } });
+  const colors = { ink: "ink", band: "grey", edge: "edge", high: "orange", low: "blue", critical: "red", pending: "pencil", muted: "m" };
+  const option = detailOption(data, { colors });
   const [line, bands, pending] = option.series;
   assert.ok(line.z > bands.z); // the values are drawn over the ranges
-  // ranges differ between labs: one band per point, at that point, never one for the whole chart
-  assert.deepEqual(bands.data.map(([x, low, high]) => [x, low, Number.isNaN(high) ? "open" : high]), [
-    [Date.parse("2026-01-01"), 3.9, 5.6],
-    [Date.parse("2026-02-01"), 4.1, "open"],
+  // ranges differ between labs: each form's range holds until the next form's, the last to the
+  // edge; a repeated range is not labelled again, an open side is labelled with its limit
+  const day = (d) => Date.parse(d);
+  assert.deepEqual(bands.data.map(([x, low, high, next, label]) =>
+    [x, Number.isNaN(low) ? "open" : low, high, Number.isNaN(next) ? "edge" : next, label]), [
+    [day("2026-01-01"), 3.9, 5.6, day("2026-01-15"), "3.9–5.6"],
+    [day("2026-01-15"), 3.9, 5.6, day("2026-02-01"), ""],
+    [day("2026-02-01"), "open", 5.0, "edge", "≤ 5"],
   ]);
   assert.equal(bands.silent, true);
-  assert.deepEqual(line.data.map((d) => d.value[1]), [5.0, 5.4, 5.1]);
+  assert.deepEqual(line.data.map((d) => d.value[1]), [5.0, 5.2, 5.4, 5.1]);
+  // ▲ in the high colour; in range a plain ink dot: no green anywhere
+  assert.deepEqual([line.data[2].symbol, line.data[2].itemStyle.color], ["triangle", "orange"]);
+  assert.deepEqual([line.data[0].symbol, line.data[0].itemStyle.color], ["circle", "ink"]);
+  assert.equal(line.lineStyle.width, 2);
   assert.equal(detailOption(data, { baseline: true }).series[0].markArea, undefined); // too few values
   // hollow on any background: no fill, a grey ring
-  assert.deepEqual(pending.itemStyle, { color: "transparent", borderColor: "grey", borderWidth: 2 });
+  assert.deepEqual(pending.itemStyle, { color: "transparent", borderColor: "pencil", borderWidth: 2 });
   assert.equal(pending.label.formatter, "unverified");
   assert.deepEqual(pending.data.map((d) => d.value[1]), [9.9]);
   assert.ok(line.data.every((d) => !d.point.pending) && pending.data.every((d) => d.point.pending));
   assert.equal(option.yAxis.name, "mmol/L");
   assert.match(option.tooltip.formatter({ data: pending.data[0] }), /not a fact/);
   assert.equal(unconverted(data.points).length, 1);
+  // fewer than 3 values are dots, not a line
+  assert.equal(detailOption({ ...data, points: data.points.slice(0, 2) }, { colors }).series[0].lineStyle.width, 0);
+  assert.deepEqual(rangeSteps([]), []);
+});
+
+test("a chart point's shape: ▼ low, ‼ over a critical diamond, hollow without a status", () => {
+  const colors = { ink: "ink", low: "blue", critical: "red" };
+  assert.equal(pointSymbol("low", colors).symbol.startsWith("path://"), true);
+  assert.equal(pointSymbol("low", colors).itemStyle.color, "blue");
+  const critical = pointSymbol("critical", colors);
+  assert.deepEqual([critical.symbol, critical.itemStyle.color, critical.label.formatter], ["diamond", "red", "‼"]);
+  assert.deepEqual(pointSymbol(null, colors).itemStyle, { color: "transparent", borderColor: "ink", borderWidth: 2 });
 });
 
 test("the baseline goes on the chart only when asked and when there is one", () => {
@@ -423,6 +491,10 @@ test("the range bar: below, inside, above, with the range in the middle of the t
   assert.ok(inside.at > inside.band.from && inside.at < inside.band.to);
   assert.equal(inside.clamped, null);
   assert.equal(inside.label, "5 mmol/L: inside the range 3.9–5.6 mmol/L");
+  // the mark is a shape, as everywhere: ● inside, ▼ below, ▲ above
+  assert.equal(inside.mark, "●");
+  assert.equal(rangeBar({ ...range, value: 3.1 }).mark, "▼");
+  assert.equal(rangeBar({ ...range, value: 6.2 }).mark, "▲");
   assert.equal(rangeBar({ ...range, value: 3.1 }).position, "below");
   assert.equal(rangeBar({ ...range, value: 6.2 }).position, "above");
   assert.equal(rangeBar({ ...range, value: 6.2 }).clamped, null);
@@ -466,6 +538,7 @@ test("the range bar: a limit is above only when the limit itself is past the ran
   // ">100": the true value could be inside or above
   const unsure = rangeBar({ ...range, value: 100, comparator: ">" });
   assert.equal(unsure.position, "unknown");
+  assert.equal(unsure.mark, "○"); // can't be placed: hollow
   assert.match(unsure.label, /only a limit: whether it is inside .* can't be told/);
   assert.equal(rangePosition(400, ">", 30, 400), "above");
   assert.equal(rangePosition(400, ">=", 30, 400), "unknown");
@@ -576,9 +649,6 @@ test("a small chart's axis spans at least 5% of the values, so a tiny change sta
   const tile = { series: [{ name: "Weight", points: [{ at: "2026-11-11", value: 68.35 }, { at: "2026-11-18", value: 68.4 }] }] };
   const { yAxis } = sparklineOption(tile, { from: "2026-10-19", to: "2026-11-18" });
   assert.ok(yAxis.max - yAxis.min > 3);
-  // and the Labs table's sparkline: HDL 1.5 → 1.3 is a slope, not top to bottom
-  const ys = sparkPoints([{ at: "2025-01-01", value: 1.5 }, { at: "2026-01-01", value: 1.48 }], 100, 20, 0).map(([, y]) => y);
-  assert.ok(Math.abs(ys[0] - ys[1]) < 20);
 });
 
 test("a lab panel in the events says its size and what is out of range", () => {

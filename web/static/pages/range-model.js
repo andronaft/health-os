@@ -65,13 +65,17 @@ export function trackDomain(low, high) {
   return [low - span, low + 3 * span];
 }
 
+// the mark's shape says where the value sits, as everywhere: ▲ above, ▼ below, ● inside; a value
+// that can't be placed (a limit inside the range) is hollow
+export const MARKS = { below: "▼", inside: "●", above: "▲", unknown: "○" };
+
 const percent = (n, [start, end]) => ((n - start) / (end - start)) * 100;
 const round = (n) => Math.round(n * 10) / 10;
 
 /**
  * What the bar draws and says, from { value, comparator, text, unit, ref_min, ref_max }:
  *   { kind: "none" }  — no range on the form, or no number (a result in words): no bar
- *   { kind: "bar", position, at, clamped, band: {from, to, openLow, openHigh}, limit, label }
+ *   { kind: "bar", position, mark, at, clamped, band: {from, to, openLow, openHigh}, limit, label }
  * `at` is the marker's place in % (0–100); `clamped` is "low"/"high" when the value is off the
  * track; `limit` is the comparator of a limit value. `label` is the text equivalent.
  */
@@ -95,6 +99,7 @@ export function rangeBar({ value, comparator = null, text = null, unit = null, r
   return {
     kind: "bar",
     position,
+    mark: MARKS[position],
     at: round(Math.min(100, Math.max(0, raw))),
     clamped,
     band,

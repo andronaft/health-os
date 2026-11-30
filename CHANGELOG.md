@@ -21,6 +21,27 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   is ink with its ✕ on a grey meter, the privacy and "worth checking" blocks are neutral, and the
   wallet card's red cross is now a black band with the words. The visit sheet stays white in the
   dark theme. A mark ("pencil to ink") in the menu and, for the first time, a favicon.
+- Labs pages: the form's ruler and a row of numbers. The marker table's sparkline is replaced by
+  the latest approved values as numbers, oldest first, with the month and year of the first and
+  the last at the edges, the latest in bold and ┊ before a value that came more than 9 months
+  after the one before ("06·24 2.9 3.1 3.3 3.5 ┊ 3.8 10·26"); a "…" when there are older values,
+  and the row's unit when the latest form printed another. Status is a shape and a word — ▲ high,
+  ▼ low, ● in range in grey with no pill, ‼ critical in a ring, ◌ pending, "no range" when the form
+  had none — with colour only out of range and red only for critical. The range bar is now the
+  form's ruler (also in the overview and the value drawer): a hairline with the range as a grey
+  band edged at each printed limit, an open side fading out, the value as ▲▼●‼◌ on it. On a
+  marker's chart the range is a grey band that steps where the next form's range differs, an open
+  side fades and is labelled with its limit; points are ink, shaped by status, coloured only out of
+  range; fewer than 3 values are not joined by a line; the chart repaints on a theme switch. The
+  panel matrix runs oldest to newest, left to right, with no coloured cell fills. The "Values"
+  column is folded into the row of numbers (`/api/v1/labs` sends `history` and `history_unit`
+  instead of `spark`).
+
+### Fixed
+- Labs tables on a phone: a screen-reader text inside a cell escaped the table's scrolling frame
+  and widened the whole page past the screen; the frame now contains it, so only the table
+  scrolls sideways (the marker column stays in view). With the demo record the marker table
+  now fits a 1440 px window without scrolling (column headings may wrap).
 
 ### Added
 - Emergency packet (#74): `core/emergency.py` builds, from approved data only and with no model,
