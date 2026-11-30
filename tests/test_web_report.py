@@ -11,6 +11,7 @@ from starlette.testclient import TestClient
 
 import web.app
 import web.report
+import web.vitals
 from analytics import rcv
 from core import queries as q
 from core.services import (
@@ -21,6 +22,7 @@ from core.services import (
     stop_medication,
 )
 from seed.demo import load_demo
+from web import report_terms
 from web.report import DEFAULT_SINCE_DAYS, TREND_CHARTS, TREND_MIN_POINTS
 
 HEADERS = {"X-Health-OS-Token": "t"}
@@ -65,13 +67,24 @@ def test_the_demo_patient_in_spanish(conn, get):
     data = get("?lang=es")
     assert data["lang"] == "es" and data["empty"] is False
     assert data["profile"]["sex"] == "female" and data["profile"]["blood_type"] == "A"
-    assert data["allergies"] == [{"allergen": "penicillin", "reaction": "rash",
-                                  "severity": "moderate", "verified": True}]
+    assert data["allergies"] == [{
+        "allergen": "penicillin", "allergen_label": {"text": "Penicilina", "translated": True},
+        "reaction": "rash", "reaction_label": {"text": "exantema", "translated": True},
+        "severity": "moderate", "verified": True}]
     # current medications only, newest first: the finished iron course is not listed
     assert [m["name"] for m in data["medications"]] == ["Vitamin D3", "Paracetamol", "Cetirizine"]
+    # the sheet's words for them: by active substance; "for: …" as the diagnosis it names
+    assert [m["label"]["text"] for m in data["medications"]] == [
+        "Colecalciferol (vitamina D3)", "Paracetamol", "Cetirizina"]
+    cetirizine = data["medications"][2]
+    assert cetirizine["prescribed_for_label"] == {"text": "Rinitis alérgica debida a polen",
+                                                  "translated": True}
     diagnoses = {d["icd10"]: d for d in data["diagnoses"]}
     assert set(diagnoses) == {"E78.0", "G44.2", "D50.9", "J30.1"}  # the refuted E03.9 is never sent
     assert diagnoses["E78.0"]["verification_status"] == "suspected"
+    # a diagnosis is named by its ICD-10 code, in the sheet's language
+    assert diagnoses["E78.0"]["label"] == {"text": "Hipercolesterolemia pura", "translated": True}
+    assert diagnoses["E78.0"]["name"] == "Hypercholesterolemia"  # the record itself, as entered
     # marker names in the report's language, not the UI's
     out = {r["code"]: r for r in data["out_of_range"]["rows"]}
     assert out["ldl"]["name"] == "Colesterol LDL"
@@ -101,6 +114,75 @@ def test_pending_values_are_counted_but_never_shown(conn, get):
     body = json.dumps(data)
     assert "ferritin" not in body
     assert all(r["code"] != "vitamin_d" for r in data["changes"]["results"])  # 27 is not a result
+
+
+def test_the_demo_patient_has_no_untranslated_word_in_spanish_or_ukrainian(conn, get):
+    load_demo(conn, today=date.today())
+    for lang in ("es", "uk"):
+        data = get(f"?lang={lang}")
+        labels = [a[k] for a in data["allergies"] for k in ("allergen_label", "reaction_label")]
+        labels += [m[k] for m in data["medications"] for k in ("label", "prescribed_for_label")]
+        labels += [d["label"] for d in data["diagnoses"]]
+        assert all(label["translated"] for label in labels if label), lang
+
+
+def test_every_out_of_range_value_says_where_it_came_from(conn, get):
+    load_demo(conn, today=date.today())
+    rows = get("?lang=es")["out_of_range"]["rows"]
+    assert rows and all(r["source"]["facility"] == "Demo Lab" for r in rows)
+    ldl = next(r for r in rows if r["code"] == "ldl")
+    assert ldl["source"]["date"] == ldl["at"][:10]  # the form's date: the panel the value is on
+    assert ldl["source"]["channel"] == "mcp"
+
+
+def test_a_new_result_says_where_it_came_from(conn, user_id, get):
+    today = _today(conn)
+    _panel(conn, user_id, today - timedelta(days=5), [("LDL", 3.4, "mmol/L", 0, 3.0)])
+    (result,) = get(f"?since={(today - timedelta(days=30)).isoformat()}")["changes"]["results"]
+    assert result["source"]["date"] == (today - timedelta(days=5)).isoformat()
+    assert result["source"]["channel"] == "mcp"
+
+
+def test_the_sheet_names_the_days_of_values_still_unconfirmed(conn, get):
+    load_demo(conn, today=date.today())
+    data = get()
+    assert data["pending_values"] == 2
+    assert len(data["pending_days"]["days"]) == 1 and data["pending_days"]["more"] is False
+
+
+def test_blood_pressure_is_the_vitals_pages_own_esh_diary(conn, get):
+    load_demo(conn, today=date.today())
+    bp = web.report.report(conn, "es")["blood_pressure"]
+    assert bp["diary"] == web.vitals.vitals(conn)["blood_pressure"]["diaries"][0]
+    assert bp["diary"]["followed"] is True and bp["diary"]["mean"]["n"] > 0
+    mean = bp["diary"]["mean"]
+    assert bp["above_threshold"] is (mean["systolic"] >= 135 or mean["diastolic"] >= 85)
+    assert bp["threshold"] == {"systolic": 135, "diastolic": 85}
+
+
+def test_without_a_diary_there_is_no_blood_pressure_number(conn, user_id, get):
+    bp = get()["blood_pressure"]
+    assert bp["diary"] is None and bp["above_threshold"] is None
+
+
+def test_terms_are_translated_only_when_the_dictionary_knows_them():
+    assert report_terms.medication("  CETIRIZINE ", "uk") == {"text": "Цетиризин", "translated": True}
+    assert report_terms.medication("Парацетамол", "es") == {"text": "Paracetamol", "translated": True}
+    assert report_terms.allergen("Penicillin", "es")["text"] == "Penicilina"
+    assert report_terms.reaction("hives", "es")["text"] == "urticaria"
+    assert report_terms.diagnosis("Whatever was typed", "j30.1", "uk")["text"].startswith("Алергічний")
+    # unknown: as entered, never a guess; nothing: nothing
+    assert report_terms.medication("Made-up tablet", "es") == {"text": "Made-up tablet",
+                                                              "translated": False}
+    assert report_terms.diagnosis("Made-up condition", "Z99.9", "es") == {
+        "text": "Made-up condition", "translated": False}
+    assert report_terms.reaction(None, "es") is None
+
+
+def test_every_dictionary_entry_has_all_three_languages():
+    tables = [report_terms.MEDICATIONS, report_terms.ALLERGENS, report_terms.REACTIONS]
+    for names in [n for table in tables for n, _ in table] + list(report_terms.DIAGNOSES.values()):
+        assert set(names) == {"en", "uk", "es"} and all(names.values()), names
 
 
 def test_trend_charts_are_few_and_out_of_range_markers_come_first(conn, get):

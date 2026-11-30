@@ -29,6 +29,8 @@ import {
   medicationDetail, methodText, miniChart, outLead, percentText, profileLine as reportProfile, reportDate, reportRange,
   reportUnit, reportValue, resultChange, saveQuestions, streakText, trendSpan, QUESTIONS_KEY,
   changesNote, noOtherChanges, stoppedMedications, truncatedText,
+  bpLines, changesTitle, hasUntranslated, pendingLine, sheetLabels, sourceText as reportSource, statusMarked, termText,
+  trendLabel, NAME_KEY,
 } from "../web/static/pages/report-model.js";
 import { DICTIONARIES, REPORT_LANGS, translator } from "../web/static/pages/report-strings.js";
 import {
@@ -977,15 +979,181 @@ test("the profile line, in the patient's grammatical gender where the language h
   assert.equal(reportProfile({}, es), "No hay perfil registrado.");
 });
 
-test("allergies and medications: the records as entered, our own words translated", () => {
-  assert.equal(allergyDetail({ reaction: "rash", severity: "moderate", verified: true }, es), "reacción: rash · moderada");
-  assert.equal(allergyDetail({ reaction: null, severity: "Anaphylaxis!", verified: false }, en), "Anaphylaxis! · not verified");
+test("allergies and medications: a known term in the sheet's language, anything else quoted as entered", () => {
+  assert.equal(allergyDetail({ reaction: "rash", reaction_label: { text: "exantema", translated: true }, severity: "moderate", verified: true }, es),
+    "reacción: exantema · moderada");
+  assert.equal(allergyDetail({ reaction: "Made-up itch", reaction_label: { text: "Made-up itch", translated: false }, severity: "moderate", verified: true }, es),
+    "reacción: «Made-up itch» · moderada");
+  assert.equal(allergyDetail({ reaction: "rash", severity: "moderate", verified: true }, uk), "реакція: «rash» · помірна"); // no label: quoted
+  assert.equal(allergyDetail({ reaction: null, severity: "Anaphylaxis!", verified: false }, en), "“Anaphylaxis!” · not verified");
   const med = { name: "Vitamin D3", dose_amount: 2000, dose_unit: "IU", times_per_day: 1, product_type: "supplement", start_date: "2026-01-29" };
   assert.equal(medicationDetail(med, en), "2,000 IU, 1× a day · supplement · since 29 Jan 2026");
   assert.equal(medicationDetail(med, es), "2000 UI, 1× al día · suplemento · desde el 29 ene 2026");
   assert.equal(medicationDetail({ ...med, end_date: "2026-11-01" }, en, { stopped: true }),
     "2,000 IU, 1× a day · supplement · 29 Jan 2026 – 1 Nov 2026");
   assert.equal(medicationDetail({ name: "X", product_type: "unknown-type" }, en), "");
+  assert.equal(medicationDetail({ name: "X", prescribed_for: "Tension-type headache",
+    prescribed_for_label: { text: "Cefalea de tipo tensional", translated: true } }, es), "para: Cefalea de tipo tensional");
+  assert.equal(medicationDetail({ name: "X", prescribed_for: "my knees", prescribed_for_label: { text: "my knees", translated: false } }, es),
+    "para: «my knees»");
+});
+
+test("a term of the patient's own: translated, or in the language's quotes, never silently as entered", () => {
+  assert.equal(termText({ text: "Cetirizina", translated: true }, "Cetirizine", es), "Cetirizina");
+  assert.equal(termText({ text: "Made-up tablet", translated: false }, "Made-up tablet", es), "«Made-up tablet»");
+  assert.equal(termText({ text: "Made-up tablet", translated: false }, "Made-up tablet", en), "“Made-up tablet”");
+  assert.equal(termText(null, "Raw", uk), "«Raw»");
+  assert.equal(termText(null, null, uk), "");
+  const data = { allergies: [{ allergen_label: { text: "Penicilina", translated: true }, reaction_label: null }],
+    medications: [{ label: { text: "Made-up", translated: false }, prescribed_for_label: null }], diagnoses: [],
+    changes: { medications: { started: [], stopped: [], stopped_undated: [] }, diagnoses: [] } };
+  assert.equal(sheetLabels(data).length, 2);
+  assert.equal(hasUntranslated(data), true);
+  data.medications = [];
+  assert.equal(hasUntranslated(data), false);
+});
+
+test("a status is a shape and a word, for a black-and-white copy", () => {
+  assert.equal(statusMarked("high", es), "↑ alto");
+  assert.equal(statusMarked("low", uk), "↓ знижено");
+  assert.equal(statusMarked("critical", en), "‼ critical");
+  assert.equal(statusMarked("normal", es), "en rango");
+});
+
+test("every value says where it came from, with ● for confirmed", () => {
+  assert.equal(reportSource({ facility: "Demo Lab", date: "2026-10-01", channel: "mcp" }, es), "Demo Lab, informe del 1 oct 2026 ●");
+  assert.equal(reportSource({ facility: null, date: null, document: "Analítica.pdf", channel: "mcp" }, uk, "2026-10-01"), "Analítica.pdf, 1 жовт. 2026 р. ●");
+  assert.equal(reportSource({ facility: null, date: null, document: null, channel: "manual" }, es, "2026-10-01T08:00:00+00:00"), "anotado a mano, 1 oct 2026 ●");
+  assert.equal(reportSource(null, en), "source not recorded ●");
+});
+
+test("the ◌ line names the days of values not yet confirmed, and is silent when there are none", () => {
+  assert.equal(pendingLine({ pending_values: 0, pending_days: { days: [], more: false } }, es), "");
+  assert.equal(pendingLine({ pending_values: 2, pending_days: { days: ["2026-11-27"], more: false } }, es),
+    "◌ 2 valores del 27 nov 2026 los leyó una máquina y el paciente aún no los ha confirmado: no figuran en esta hoja.");
+  assert.match(pendingLine({ pending_values: 5, pending_days: { days: ["2026-11-27", "2026-11-20"], more: true } }, en),
+    /^◌ 5 values from 27 Nov 2026, 20 Nov 2026 and earlier were read by machine/);
+  assert.match(pendingLine({ pending_values: 1, pending_days: { days: ["2026-11-27"], more: false } }, uk), /^◌ 1 значення від 27 лист\. 2026 р\. прочитала машина/);
+});
+
+const BP_DIARY = {
+  first_day: "2026-11-24", last_day: "2026-11-30", timing: "recorded", followed: true, counted_days: 6,
+  mean: { systolic: 133.5, diastolic: 83.0, n: 24, from_day: "2026-11-25" },
+};
+const BP = { unit: "mmHg", diary: BP_DIARY, above_threshold: false, threshold: { systolic: 135, diastolic: 85 }, min_days: 3, pending_values: 0 };
+
+test("home blood pressure on the sheet is the ESH diary's mean, said with its dates and the threshold", () => {
+  const { lines, pending } = bpLines(BP, es);
+  assert.equal(lines[0], "134/83 mmHg: media de 24 tomas de mañana y tarde, 25 nov 2026 – 30 nov 2026; sin el primer día del diario (24 nov 2026).");
+  assert.equal(lines[1], "Por debajo del umbral domiciliario de 135/85 mmHg.");
+  assert.equal(pending, "");
+  assert.equal(bpLines({ ...BP, above_threshold: true }, uk).lines[1], "↑ На рівні або вище домашнього порогу (135/85 мм рт. ст.).");
+  // not followed: no mean, never a number that would pass for the protocol's
+  const notFollowed = bpLines({ ...BP, above_threshold: null, diary: { ...BP_DIARY, mean: null, followed: false, counted_days: 1 } }, en).lines;
+  assert.equal(notFollowed.length, 1);
+  assert.match(notFollowed[0], /needs 3 complete days .* this one has 1\. No mean is given\.$/);
+  assert.doesNotMatch(notFollowed[0], /\d{3}\/\d{2}/);
+  // no time of day: a plain mean, said to be one, and no threshold verdict
+  const plain = bpLines({ ...BP, above_threshold: true, diary: { ...BP_DIARY, timing: "unrecorded", followed: null, mean: { systolic: 140, diastolic: 90, n: 6, from_day: "2026-11-25" } } }, es).lines;
+  assert.deepEqual(plain, ["140/90 mmHg: media simple de 6 valores sin hora del día, 25 nov 2026 – 30 nov 2026. No es una comprobación del protocolo."]);
+  assert.deepEqual(bpLines({ ...BP, diary: null }, es).lines, ["No hay ningún diario de presión arterial en domicilio registrado."]);
+  assert.match(bpLines({ ...BP, pending_values: 2 }, en).pending, /^2 blood pressure values await/);
+});
+
+// A whole sheet's worth of data, every section filled, with the user's own words both known and not.
+const SHEET = {
+  approved_values: 56, pending_values: 2, generated_at: "2026-11-30T10:00:00+00:00",
+  pending_days: { days: ["2026-11-27"], more: true },
+  profile: { sex: "female", age: 41, date_of_birth: "1985-04-12", blood_type: "A", rh_factor: "+", height_cm: 168 },
+  allergies: [
+    { allergen: "penicillin", allergen_label: { text: "x", translated: true }, reaction: "rash", reaction_label: { text: "x", translated: true }, severity: "moderate", verified: true },
+    { allergen: "Made-up", allergen_label: { text: "Made-up", translated: false }, reaction: "odd", reaction_label: { text: "odd", translated: false }, severity: "severe", verified: false },
+  ],
+  medications: [{ name: "M", label: { text: "M", translated: false }, dose_amount: 1, dose_unit: "mg", times_per_day: 2, product_type: "prescription", start_date: "2026-01-01", prescribed_for: "P", prescribed_for_label: { text: "P", translated: false } }],
+  diagnoses: ["active/confirmed", "active/suspected", "resolved/confirmed", "remission/provisional", "inactive/differential", "recurrence/confirmed", "relapse/confirmed"]
+    .map((pair, i) => ({ name: `D${i}`, label: { text: `D${i}`, translated: i % 2 === 0 }, icd10: "X00", clinical_status: pair.split("/")[0], verification_status: pair.split("/")[1], at: "2026-01-01" })),
+  truncated: { medications: true, diagnoses: true, limit: 200 },
+  blood_pressure: BP,
+  out_of_range: {
+    lab_markers_seen: 9,
+    rows: ["low", "high", "critical"].map((status) => ({ name: "LDL", value: 3.8, unit: "mmol/L", ref_min: 0, ref_max: 3, status, at: "2026-10-01", since: "2024-12-10", streak: 4, newer_pending: true, source: { facility: "Lab", date: "2026-10-01", channel: "mcp" } })),
+  },
+  trends: [{ name: "LDL", unit: "mmol/L", ref_min: 0, ref_max: 3, points: [{ at: "2024-06-08", value: 2.9, status: "normal" }, { at: "2026-10-01", value: 3.8, status: "high" }], change: { percent: 8.6, rcv: 22.9, significant: false } }],
+  changes: {
+    since: "2026-10-24", since_source: "visit", last_visit: "2026-10-24",
+    results: [
+      { name: "LDL", value: 3.4, unit: "mmol/L", status: "high", at: "2026-11-20", moved: "out_of_range", before: { value: 2.8, unit: "mmol/L", at: "2026-08-27" }, change: { percent: 21.4, rcv: 22.9, significant: true }, source: null },
+      { name: "HDL", value: 1.3, unit: "mmol/L", status: "normal", at: "2026-11-20", moved: "into_range", before: null, change: { percent: 1, rcv: 9, significant: false }, source: { channel: "manual" } },
+    ],
+    medications: { started: [], stopped: [], stopped_undated: [] }, diagnoses: [],
+  },
+  rcv: { markers: [{ name: "LDL" }] },
+};
+
+/** Every text the sheet's model makes from SHEET, the way report.js asks for it. */
+function sheetTexts(data, tr) {
+  const out = [tr.t("title"), tr.t("name.label"), sheetProfile(data, tr), tr.t("prepared", { date: reportDate(data.generated_at, tr) }),
+    tr.t("questions.title"), tr.t("questions.placeholder"), tr.t("allergies.title"), tr.t("allergies.none"), tr.t("meds.title"), tr.t("meds.none"),
+    tr.t("diag.title"), tr.t("diag.none"), tr.t("bp.title"), tr.t("bp.source"), tr.t("out.title"), tr.t("out.newer_pending"), tr.t("source.legend"),
+    tr.t("trends.title"), tr.t("trends.band"), tr.t("changes.results"), tr.t("changes.meds_started"), tr.t("changes.meds_stopped"),
+    tr.t("changes.diagnoses"), tr.t("notes.title"), tr.t("terms.as_entered"), tr.t("terms.method"), tr.t("empty"), tr.t("profile.missing"),
+    tr.t("changes.results.none", { date: "" }), tr.t("changes.none_else", { date: "" })];
+  for (const key of ["confirmed", "in_question", "past"]) out.push(tr.t(`diag.${key}`));
+  for (const key of ["marker", "value", "range", "source", "since"]) out.push(tr.t(`out.col.${key}`));
+  out.push(...data.allergies.map((a) => termText(a.allergen_label, a.allergen, tr) + allergyDetail(a, tr)));
+  out.push(...data.medications.map((m) => medicationDetail(m, tr) + medicationDetail({ ...m, end_date: "2026-02-01" }, tr, { stopped: true }) + medicationDetail({ name: "x" }, tr, { stopped: true })));
+  out.push(...data.diagnoses.map((d) => diagnosisDetail(d, tr)), truncatedText(data.truncated, "medications", tr));
+  const bp = bpLines(data.blood_pressure, tr);
+  out.push(...bp.lines, bp.pending, ...bpLines({ ...data.blood_pressure, above_threshold: true }, tr).lines, ...bpLines({ ...data.blood_pressure, diary: null }, tr).lines);
+  out.push(...bpLines({ ...data.blood_pressure, diary: { ...BP_DIARY, mean: null } }, tr).lines);
+  out.push(...bpLines({ ...data.blood_pressure, diary: { ...BP_DIARY, timing: "unrecorded", mean: null } }, tr).lines);
+  out.push(...bpLines({ ...data.blood_pressure, pending_values: 1, diary: { ...BP_DIARY, timing: "unrecorded" } }, tr).lines);
+  out.push(outLead(data.out_of_range, tr), outLead({ lab_markers_seen: 1, rows: [] }, tr));
+  for (const r of data.out_of_range.rows) out.push(statusMarked(r.status, tr), reportRange(r, tr), reportSource(r.source, tr, r.at), streakText(r, tr));
+  for (const source of [null, { document: "d" }, { channel: "manual" }, { channel: "mcp" }, { facility: "Lab" }]) out.push(reportSource(source, tr));
+  for (const trend of data.trends) out.push(trendSpan(trend, tr), trendLabel(trend, tr), changeShort(trend.change, tr), changeShort({ ...trend.change, significant: true }, tr));
+  out.push(changesTitle(data.changes, tr), changesNote(data.changes, tr), changesNote({ ...data.changes, since_source: "default" }, tr), changesNote({ ...data.changes, since_source: "chosen" }, tr));
+  for (const r of data.changes.results) out.push(...Object.values(resultChange(r, tr)), reportSource(r.source, tr, r.at));
+  out.push(resultChange({ ...data.changes.results[0], before: null }, tr).before);
+  out.push(pendingLine(data, tr), pendingLine({ ...data, pending_values: 1 }, tr), methodText(data.rcv, tr), footerText(data, tr));
+  for (const sex of ["female", "male", "other"]) out.push(sheetProfile({ ...data.profile, sex }, tr));
+  return out;
+}
+
+const sheetProfile = (data, tr) => reportProfile(data.profile ?? data, tr);
+
+test("not one word of the Spanish or Ukrainian sheet falls back to English", () => {
+  for (const lang of ["es", "uk"]) {
+    const tr = translator(lang);
+    const texts = sheetTexts(SHEET, tr);
+    assert.deepEqual([...tr.misses], [], `${lang}: these keys fell back to English`);
+    assert.ok(texts.every((text) => typeof text === "string" && !/\{\w+\}/.test(text)), `${lang}: a placeholder was left unfilled`);
+    // a date ending in "р." or "a.m." before a full stop: never "р.."
+    assert.deepEqual(texts.filter((text) => /[^.]\.\.(?!\.)/.test(text)), [], `${lang}: a double full stop`);
+    // and no sentence of ours came out in English: every English text the model made is absent
+    const english = new Set(sheetTexts(SHEET, translator("en")).filter((text) => /[a-z]{4,}/i.test(text) && !/^(LDL|Lab|Made-up|odd|M|P|X00)/.test(text)));
+    const same = texts.filter((text) => english.has(text) && /\b(the|and|of|from|since|value|values|range)\b/.test(text));
+    assert.deepEqual(same, [], `${lang}: English text on the sheet`);
+  }
+});
+
+test("every key the sheet's code asks for exists in the Spanish and Ukrainian dictionaries", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const code = (await Promise.all(["report.js", "report-model.js"].map((f) => readFile(new URL(`../web/static/pages/${f}`, import.meta.url), "utf8")))).join("\n");
+  const keys = new Set([...code.matchAll(/\btr\.tn?\("([\w.]+)"/g)].map((m) => m[1]));
+  assert.ok(keys.size > 40);
+  for (const lang of ["es", "uk"]) {
+    const dict = DICTIONARIES[lang];
+    for (const key of keys) assert.ok(dict[key] ?? dict[`${key}_other`], `${lang}: ${key}`);
+  }
+});
+
+test("the printed name stays in this browser, under its own key", () => {
+  const store = new Map();
+  const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, v), removeItem: (k) => store.delete(k) };
+  saveQuestions(storage, "Olena V.", NAME_KEY);
+  assert.equal(loadQuestions(storage, NAME_KEY), "Olena V.");
+  assert.equal(loadQuestions(storage), ""); // the questions are apart
 });
 
 test("diagnoses by status: confirmed, in question, past; a refuted one is left out", () => {
@@ -1023,7 +1191,7 @@ test("a 'what changed' row: before and now, and whether it crossed its range", (
   };
   const parts = resultChange(row, en);
   assert.equal(parts.now, "3.4 mmol/L");
-  assert.equal(parts.status, "high");
+  assert.equal(parts.status, "↑ high");
   assert.equal(parts.before, "before: 2.8 mmol/L, 27 Aug 2026");
   assert.equal(parts.moved, "now out of range");
   assert.equal(resultChange({ ...row, before: null, moved: null, status: "normal", change: null }, es).before, "primera medición");

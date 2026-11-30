@@ -556,6 +556,9 @@ const EN = {
   "report.since": "What changed since",
   "report.since_reset": "Back to the default date",
   "report.print": "Print or save as PDF",
+  "report.print_name": "Print my name on the sheet",
+  "report.name": "Name to print",
+  "report.name_note": "Unticked, the sheet has a blank line to write the name by hand, so a lost sheet is not a ready-made file on you. The name stays in this browser.",
   "report.note": "The report below is printed in its own language, for the doctor; these controls are not printed. Your questions stay in this browser and are never sent anywhere.",
 
   "food.period.label": "Period",
