@@ -46,7 +46,8 @@ def _out_row(m: dict, names: dict, still_open: dict | None, visits: list) -> dic
     whether a newer value of it waits for review (q.open_results). `visit_after`: the first doctor
     visit on the timeline after the value, a question for the user (did they show it?), not a fact
     that a doctor saw it."""
-    after = [v for v in visits if v > m["effective_at"]]
+    # by date: a visit has a day, not an hour, and a date-only value sits at its local midnight
+    after = [v for v in visits if v > m["effective_at"].date()]
     return {**_marker_row(m, names),
             "since": still_open["since"] if still_open else None,
             "streak": still_open["streak"] if still_open else None,
@@ -127,9 +128,11 @@ def _receipt(conn, uid, since) -> dict:
     return {"since": since, **row}
 
 
-def overview(conn, lang: str = "en", tz: tzinfo | None = None) -> dict:
+def overview(conn, lang: str = "en", tz: tzinfo | None = None,
+             unknown_tz: str | None = None) -> dict:
     """`tz`: the browser's zone, in which a diary's days and its mornings and evenings are read,
-    as on the Vitals page; None is the database's."""
+    as on the Vitals page; None is the database's. `unknown_tz`: a zone the browser asked for that
+    this server doesn't know; the database's is used instead, and the answer says so."""
     lang = lang if lang in LANGUAGES else "en"
     uid = q.user_id(conn)
     now = conn.execute(text("SELECT now()")).scalar()
@@ -139,14 +142,17 @@ def overview(conn, lang: str = "en", tz: tzinfo | None = None) -> dict:
     markers = q.markers(conn, uid)
 
     prof = facts["profile"]
-    in_range = sum(m["status"] == "normal" for m in markers)
     out_of_range = [m for m in markers if m["status"] in ("low", "high")]
     still_open = {r["type_code"]: r for r in q.open_results(conn, uid)["open"]}
-    n_critical = sum(m["status"] == "critical" for m in markers)
+    # the count is among the markers whose own form gives a range: a critical value with no range
+    # on its form is in the critical block, not in "N of M with a range"
+    ranged = [m for m in markers if m["ref_min"] is not None or m["ref_max"] is not None]
     visits = conn.execute(text(
-        """SELECT at FROM health_timeline
-           WHERE user_id = :u AND kind = 'visit' AND at <= now() ORDER BY at"""),
-        {"u": uid}).scalars().all()
+        """SELECT visit_date FROM doctor_visits
+           WHERE user_id = :u AND deleted_at IS NULL AND visit_date <= current_date
+           ORDER BY visit_date"""), {"u": uid}).scalars().all()
+    bp = latest_diary(conn, uid, tz)
+    bp["unknown_tz"] = unknown_tz
 
     return {
         "window": {"days": WINDOW_DAYS, "from": since, "to": now},
@@ -158,9 +164,10 @@ def overview(conn, lang: str = "en", tz: tzinfo | None = None) -> dict:
         "allergies": [dict(a) for a in facts["allergies"]],
         "coverage": {
             "recorded": len(markers),
-            "in_range": in_range,
-            "out_of_range": len(out_of_range) + n_critical,
-            "no_range": len(markers) - in_range - len(out_of_range) - n_critical,
+            "with_range": len(ranged),
+            "in_range": sum(m["status"] == "normal" for m in ranged),
+            "out_of_range": sum(m["status"] in q.OUT_OF_RANGE for m in ranged),
+            "no_range": len(markers) - len(ranged),
             "last_panel": facts["last_panel"],
         },
         "attention": {
@@ -179,6 +186,6 @@ def overview(conn, lang: str = "en", tz: tzinfo | None = None) -> dict:
                          for s in facts["stale"]],
             },
         },
-        "blood_pressure": latest_diary(conn, uid, tz),
+        "blood_pressure": bp,
         "receipt": _receipt(conn, uid, since),
     }

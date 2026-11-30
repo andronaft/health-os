@@ -113,6 +113,10 @@ function openBlock(data) {
       t("overview.screening.overdue", { n: screening.overdue.length }), " ",
       screening.overdue.map((row) =>
         `${screeningName(row)} (${t("overview.screening.last_done", { date: formatDate(row.last_done) })})`).join(", ")),
+    // due and never recorded: quiet, folded, but here — the home page is the only place for them
+    screening.no_record.length > 0 && el("details", {},
+      el("summary", {}, t("overview.screening.no_record", { n: screening.no_record.length })),
+      el("ul", { class: "plain" }, ...screening.no_record.map((row) => el("li", {}, screeningName(row))))),
     stale.rows.length > 0 && el("p", {},
       t("overview.stale.title", { months: stale.months, n: stale.rows.length }), " ",
       stale.rows.map(staleText).join("; ")));

@@ -165,13 +165,16 @@ def _read(request, build):
 
 
 def overview(request):
-    """?tz= the browser's zone: the home blood pressure is read in it, as on the Vitals page."""
+    """?tz= the browser's zone: the home blood pressure is read in it, as on the Vitals page. A
+    zone this server doesn't know is no error here: the page that shows critical values must
+    always answer, so the database's zone is used instead and the page says so."""
+    asked = request.query_params.get("tz")
     try:
-        tz = parse_tz(request.query_params.get("tz"))
+        tz = parse_tz(asked)
     except ValueError:
-        return JSONResponse({"error": "tz must be a time zone name, e.g. Europe/Madrid"},
-                            status_code=400)
-    return _read(request, lambda conn, lang: read_overview(conn, lang, tz))
+        tz = None
+    unknown = asked if asked and tz is None else None
+    return _read(request, lambda conn, lang: read_overview(conn, lang, tz, unknown))
 
 
 def labs(request):

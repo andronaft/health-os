@@ -19,11 +19,11 @@ export function allergyText({ allergen, reaction, verified }) {
   return [allergen, reaction, !verified && t("overview.allergy.unverified")].filter(Boolean).join(" — ");
 }
 
-/** "3 of 9 markers with a range on their form are out of range": counted only among the markers
- * that can be compared with a form, so the rest doesn't read as all bad, or as all fine. */
-export function coverageLines({ recorded, in_range: inRange, out_of_range: out, no_range: noRange }) {
+/** "Out of range: 3 of 9 markers that have a range on their form": counted only among the markers
+ * whose own form gives a range (a critical value without one is in the critical block), so the rest
+ * doesn't read as all bad, or as all fine. */
+export function coverageLines({ recorded, with_range: comparable, out_of_range: out, no_range: noRange }) {
   if (!recorded) return { sentence: t("overview.coverage.none"), rest: [] };
-  const comparable = inRange + out;
   return {
     sentence: comparable
       ? t("overview.coverage.sentence", { out, comparable })
@@ -96,6 +96,13 @@ export function pencilLine({ facility, document, panel_date: panel, staged_at: s
  */
 export function pressureView(bp) {
   if (!bp || !bp.readings) return null;
+  const view = pressureLines(bp);
+  // the browser's zone was unknown to the server: days and sessions were read in another one
+  if (bp.unknown_tz) view.lines.push(t("overview.bp.zone_fallback", { asked: bp.unknown_tz, used: bp.tz }));
+  return view;
+}
+
+function pressureLines(bp) {
   const threshold = t("overview.bp.threshold", bp.threshold);
   const { diary } = bp;
   if (!diary) return { figure: null, lines: [t("overview.bp.no_diary")], threshold };
@@ -128,6 +135,7 @@ export function todayBlocks(data) {
   const { attention } = data;
   const open = attention.out_of_range.length > 0
     || attention.screening.overdue.length > 0
+    || attention.screening.no_record.length > 0
     || attention.not_checked.rows.length > 0;
   return [
     attention.critical.length > 0 && "critical",

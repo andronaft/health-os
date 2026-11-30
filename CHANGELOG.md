@@ -29,12 +29,15 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   that followed them, the question whether they were shown there), home blood pressure, and one
   line on what the critical-value rules checked in the last 30 days and what they never check
   (blood pressure, the watch, food). The count is now "Out of range: 3 of 9 markers that have a
-  range on their form" instead of "6 of 24 recorded markers in range". The profile card,
+  range on their form" instead of "6 of 24 recorded markers in range"; both numbers count only
+  markers whose form gives a range (a critical value without one is in the critical block). The profile card,
   diagnoses, medications, habits, the heart-rate, HRV, sleep and weight tiles, the events table
   and the sections that only said zero are gone from it. On the demo the page went from 2151 px
-  to one 900 px screen at 1440 px wide, and is 1311 px on a 375 × 812 phone. `/api/v1/overview`
-  drops `tiles`, `events`, `diagnoses`, `medications`, `habits` and the pending rows, and takes
-  `?tz=` like the Vitals page. The menu's "For the doctor" group (visit report, emergency) now
+  to one 900 px screen at 1440 px wide, and is 1311 px on a 375 × 812 phone. Screenings due with
+  no record of being done stay, folded into one line with their count. `/api/v1/overview` drops
+  `tiles`, `events`, `diagnoses`, `medications`, `habits` and the pending rows, and takes `?tz=`
+  like the Vitals page; a zone the server doesn't know is no error there (the page with the
+  critical values must answer): the database's zone is used and the blood-pressure block says so. The menu's "For the doctor" group (visit report, emergency) now
   comes right after Today; the "Tools" group is gone.
 
 ### Fixed

@@ -289,7 +289,7 @@ def latest_diary(conn, uid, tz: tzinfo | None = None) -> dict:
     readings, pending = _bp_readings(conn, uid, tz, day_zone)
     found = diaries(readings)
     return {"unit": "mmHg", "readings": len(readings), "pending_values": pending,
-            "diary": found[0] if found else None,
+            "diary": found[0] if found else None, "tz": tz.key,
             "min_days": DIARY_MIN_DAYS, "threshold": BP_THRESHOLD}
 
 

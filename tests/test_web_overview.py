@@ -13,6 +13,7 @@ from sqlalchemy.exc import DBAPIError, OperationalError
 from starlette.testclient import TestClient
 
 import web.app
+import web.vitals
 from analytics.screening import for_user
 from core.health_summary import build
 from core.services import (
@@ -117,8 +118,8 @@ def test_the_demo_markers_add_up(demo, get):
     data = get()
     # 9 lab markers: LDL, total cholesterol high, vitamin D low, 6 in range; BP, weight and the
     # watch's 12 daily measures have no range
-    assert data["coverage"] == {"recorded": 24, "in_range": 6, "out_of_range": 3, "no_range": 15,
-                                "last_panel": data["coverage"]["last_panel"]}
+    assert data["coverage"] == {"recorded": 24, "with_range": 9, "in_range": 6, "out_of_range": 3,
+                                "no_range": 15, "last_panel": data["coverage"]["last_panel"]}
     rows = _by_code(data["attention"]["out_of_range"])
     assert {code: row["status"] for code, row in rows.items()} == {
         "ldl": "high", "cholesterol_total": "high", "vitamin_d": "low"}
@@ -255,10 +256,41 @@ def test_the_diary_is_read_in_the_browsers_zone(conn, demo, get):
         _vitals_diary(conn, web.app.parse_tz(zone)))
 
 
-def test_a_bad_zone_is_a_400(get, conn):
-    client = TestClient(web.app.create_app("t"), base_url="http://127.0.0.1:8765")
-    r = client.get("/api/v1/overview?tz=Not/AZone", headers=HEADERS)
-    assert r.status_code == 400 and "tz" in r.json()["error"]
+@pytest.mark.parametrize("zone", ["Etc/Unknown", "Not/AZone", "../etc"])
+def test_an_unknown_zone_never_hides_the_page(conn, user_id, critical_panel, get, zone):
+    """Chrome can send Etc/Unknown, or a zone newer than this server's tzdata: the page that shows
+    critical values must answer anyway, in the database's zone, and say so."""
+    data = get(f"?tz={zone}")
+    assert data["attention"]["critical"][0]["code"] == "potassium"
+    bp = data["blood_pressure"]
+    assert bp["unknown_tz"] == zone and bp["tz"] == web.vitals._db_zone(conn).key
+    assert get()["blood_pressure"]["unknown_tz"] is None
+
+
+def test_a_critical_value_without_a_range_is_not_in_the_ranged_count(conn, user_id, get):
+    _wearable(conn, user_id, "hdl", 9.9, _days_ago(1), status="critical")  # no range on its form
+    data = get()
+    assert data["attention"]["critical"][0]["code"] == "hdl"
+    assert data["coverage"] | {"last_panel": None} == {
+        "recorded": 1, "with_range": 0, "in_range": 0, "out_of_range": 0, "no_range": 1,
+        "last_panel": None}
+
+
+@pytest.mark.parametrize("db_zone", ["Europe/Madrid", "UTC", "America/New_York"])
+def test_a_visit_on_the_day_of_the_draw_is_not_after_it(conn, user_id, get, db_zone):
+    """A visit has a day; a date-only lab value sits at its local midnight. Compared by date, so the
+    same day is never "after", whatever the database's zone."""
+    conn.execute(text(f"SET LOCAL TimeZone = '{db_zone}'"))
+    drawn = date.today() - timedelta(days=20)
+    rows = [{"raw_name": "LDL", "value": 4.1, "unit": "mmol/L", "ref_min": None, "ref_max": 3.0}]
+    approve_staged(conn, user_id, stage_panel(conn, user_id, drawn, rows)["source_id"])
+    conn.execute(text("INSERT INTO doctor_visits (user_id, visit_date) VALUES (:u, :d)"),
+                 {"u": user_id, "d": drawn})
+    assert _by_code(get()["attention"]["out_of_range"])["ldl"]["visit_after"] is None
+    conn.execute(text("INSERT INTO doctor_visits (user_id, visit_date) VALUES (:u, :d)"),
+                 {"u": user_id, "d": drawn + timedelta(days=1)})
+    assert _by_code(get()["attention"]["out_of_range"])["ldl"]["visit_after"] == str(
+        drawn + timedelta(days=1))
 
 
 def test_a_week_of_single_readings_has_no_figure(conn, user_id, get):

@@ -59,14 +59,15 @@ test("values, ranges and dates as a page shows them", () => {
 });
 
 test("the count is among the markers a form gives a range for, and never reassures", () => {
-  const some = coverageLines({ recorded: 24, in_range: 6, out_of_range: 3, no_range: 15 });
+  const some = coverageLines({ recorded: 24, with_range: 9, in_range: 6, out_of_range: 3, no_range: 15 });
   assert.equal(some.sentence, "Out of range: 3 of 9 markers that have a range on their form");
   assert.deepEqual(some.rest, ["15 more have no range to compare with"]);
-  const none = coverageLines({ recorded: 5, in_range: 5, out_of_range: 0, no_range: 0 });
+  const none = coverageLines({ recorded: 5, with_range: 5, in_range: 5, out_of_range: 0, no_range: 0 });
   assert.equal(none.sentence, "Out of range: 0 of 5 markers that have a range on their form");
   assert.deepEqual(none.rest, []);
-  assert.match(coverageLines({ recorded: 4, in_range: 0, out_of_range: 0, no_range: 4 }).sentence, /None of the 4/);
-  assert.equal(coverageLines({ recorded: 0, in_range: 0, out_of_range: 0, no_range: 0 }).sentence,
+  // a critical value with no range on its form: in the critical block, not in "N of M with a range"
+  assert.match(coverageLines({ recorded: 1, with_range: 0, in_range: 0, out_of_range: 0, no_range: 1 }).sentence, /None of the 1/);
+  assert.equal(coverageLines({ recorded: 0, with_range: 0, in_range: 0, out_of_range: 0, no_range: 0 }).sentence,
     "No markers recorded yet.");
   for (const text of [some.sentence, none.sentence, ...some.rest, receiptLine({ checked: 0 }, 30)]) {
     assert.doesNotMatch(text.toLowerCase(), /everything|all normal|healthy|no problems/);
@@ -140,6 +141,9 @@ test("Today: critical first, always; a block with nothing in it is left out, not
   // an overdue screening or an old check alone still opens the open block
   const overdue = today({ attention: { screening: { available: true, overdue: [{ code: "x" }], no_record: [] } } });
   assert.ok(todayBlocks(overdue).includes("open"));
+  // so does a screening due and never recorded: the home page is the only place that lists them
+  const due = today({ attention: { screening: { available: true, overdue: [], no_record: [{ code: "x" }] } } });
+  assert.ok(todayBlocks(due).includes("open"));
 });
 
 // a diary as web/vitals.py's summarize_diary sends it: the Vitals page reads the very same object
@@ -159,6 +163,11 @@ test("home blood pressure on Today is the Vitals page's figure, not a plain mean
   assert.equal(view.figure, "134/83 mmHg");
   assert.equal(view.lines[0], "ESH home protocol: mean of 24 readings, diary 2026-11-24 – 2026-11-30, first day left out.");
   assert.equal(view.threshold, "Home threshold (ESH): 135/85 mmHg");
+  assert.equal(view.lines.length, 1);
+  // a zone the server didn't know: the figure is still there, and says which zone it was read in
+  const fallback = pressureView({ ...bp, tz: "UTC", unknown_tz: "Etc/Unknown" });
+  assert.equal(fallback.figure, "134/83 mmHg");
+  assert.equal(fallback.lines[1], "Your browser's time zone (Etc/Unknown) is unknown to this server, so days and mornings were read in UTC.");
 });
 
 test("a diary off the protocol, or without times, has no figure on Today; no readings, no block", () => {
@@ -167,8 +176,9 @@ test("a diary off the protocol, or without times, has no figure on Today; no rea
   assert.equal(off.figure, null);
   assert.match(off.lines[0], /did not follow the ESH home protocol: 2 counted days, at least 3 needed/);
   const untimed = pressureView({ ...base, diary: { ...homeDiary, timing: "unrecorded", followed: null, mean: { systolic: 140, diastolic: 90, n: 8 } } });
-  assert.equal(untimed.figure, null); // a plain mean stays on Vitals, labelled as one
+  assert.equal(untimed.figure, null); // any plain mean stays on Vitals, labelled as one
   assert.match(untimed.lines[0], /no times of day/);
+  assert.doesNotMatch(untimed.lines[0], /plain mean/); // Vitals has one only for complete readings after day one
   assert.equal(pressureView({ ...base, diary: null }).figure, null);
   assert.equal(pressureView({ ...base, readings: 0, diary: null }), null);
   assert.equal(pressureView(null), null);

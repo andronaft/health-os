@@ -952,8 +952,8 @@ details > summary:hover {
   color: var(--fg);
 }
 
-.today-receipt {
-  max-width: 70ch;
+.overview p.today-receipt {
+  max-width: none;
 }
 
 /* a sentence, not a big number: it must read as what it is, N of M of what was entered */
