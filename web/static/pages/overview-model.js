@@ -1,25 +1,9 @@
 // What the Overview page says, from what /api/v1/overview sends. Nothing here touches the page, so
 // the wording can be tested without a browser (tests/web_ui.test.mjs).
 
-import { chartRange, formatDate } from "../components.js";
+import { formatDate } from "../components.js";
 import { t } from "../strings.js";
-
-/** A stored word's translation, or the word itself if it is not one the table knows. */
-function word(group, stored) {
-  const key = `overview.${group}.${stored}`;
-  const found = t(key);
-  return found === key ? stored : found;
-}
-
-export function profileLine({ age, sex, blood_type: blood, rh_factor: rh, height_cm: height }) {
-  const type = blood && `${blood}${rh ? (rh.length === 1 ? rh : ` ${rh}`) : ""}`;
-  return [
-    age !== null && age !== undefined && t("overview.profile.age", { age }),
-    sex && word("sex", sex),
-    type && t("overview.profile.blood", { type }),
-    height && t("overview.profile.height", { height }),
-  ].filter(Boolean).join(" · ");
-}
+import { diaryState, pressure } from "./vitals-model.js";
 
 /** Which of date of birth and sex is missing, and what that breaks. Empty if neither. */
 export function profileProblems({ missing }) {
@@ -35,47 +19,17 @@ export function allergyText({ allergen, reaction, verified }) {
   return [allergen, reaction, !verified && t("overview.allergy.unverified")].filter(Boolean).join(" — ");
 }
 
-export function diagnosisText({ diagnosis_name: name, icd10_code: icd, verification_status: status }) {
-  const label = icd ? `${name} [${icd}]` : name;
-  if (status === "confirmed") return label;
-  const uncertain = word("verification", status ?? "unknown");
-  return `${label} — ${t("overview.diagnosis.not_certain", { status: uncertain })}`;
-}
-
-export function medicationText({ medication_name: name, dose_amount: dose, dose_unit: unit, times_per_day: times, product_type: type }) {
-  return [
-    name,
-    dose !== null && dose !== undefined && [dose, unit].filter(Boolean).join(" "),
-    times && t("overview.medication.per_day", { n: times }),
-    type !== "prescription" && `(${word("product", type)})`,
-  ].filter(Boolean).join(" ");
-}
-
-export function habitText({ habit_type: type, status, frequency, start_date: start, end_date: end }) {
-  const parts = [
-    word("habit", status),
-    frequency,
-    start && t("overview.habit.since", { date: formatDate(start) }),
-    end && t("overview.habit.until", { date: formatDate(end) }),
-  ];
-  return `${type} — ${parts.filter(Boolean).join(", ")}`;
-}
-
-/** "N of M recorded markers in range", and what the rest are, so M - N doesn't read as all bad. */
-export function coverageLines(coverage) {
-  if (!coverage.recorded) return { sentence: t("overview.coverage.none"), rest: [] };
+/** "3 of 9 markers with a range on their form are out of range": counted only among the markers
+ * that can be compared with a form, so the rest doesn't read as all bad, or as all fine. */
+export function coverageLines({ recorded, in_range: inRange, out_of_range: out, no_range: noRange }) {
+  if (!recorded) return { sentence: t("overview.coverage.none"), rest: [] };
+  const comparable = inRange + out;
   return {
-    sentence: t("overview.coverage.sentence", coverage),
-    rest: [
-      t("overview.coverage.out", { n: coverage.out_of_range }),
-      t("overview.coverage.no_range", { n: coverage.no_range }),
-    ],
+    sentence: comparable
+      ? t("overview.coverage.sentence", { out, comparable })
+      : t("overview.coverage.no_comparable", { n: recorded }),
+    rest: comparable && noRange ? [t("overview.coverage.no_range", { n: noRange })] : [],
   };
-}
-
-export function lastPanelText({ last_panel: date, last_panel_pending: pending }) {
-  if (!date) return t("overview.coverage.no_panel");
-  return t(pending ? "overview.coverage.last_panel_pending" : "overview.coverage.last_panel", { date: formatDate(date) });
 }
 
 export function pendingNote({ critical, unverifiable, unmapped, limit }) {
@@ -89,7 +43,22 @@ export function outNote({ streak, since, newer_pending: newer }) {
   const parts = [];
   if (streak > 1) parts.push(t("overview.out.streak", { n: streak, date: formatDate(since) }));
   if (newer) parts.push(t("overview.out.newer_pending"));
-  return parts.join(". ");
+  return parts.join(", ");
+}
+
+/**
+ * A doctor visit came after out-of-range values: asked once per visit, as a question. The record
+ * knows the visit, not whether the values were shown there, still less what the doctor made of it.
+ */
+export function visitQuestions(rows) {
+  const byVisit = new Map();
+  for (const row of rows) {
+    if (!row.visit_after) continue;
+    const date = formatDate(row.visit_after);
+    byVisit.set(date, [...(byVisit.get(date) ?? []), row.name]);
+  }
+  return [...byVisit].map(([date, names]) =>
+    t(names.length === 1 ? "overview.out.visit_after_one" : "overview.out.visit_after_many", { date, names: names.join(", ") }));
 }
 
 /** A row's name; a marker the system doesn't recognize keeps its wording from the form, in quotes. */
@@ -101,90 +70,73 @@ export function staleText({ name, last, months }) {
     : t("overview.stale.never", { name });
 }
 
-export const kindWord = (kind) => word("kind", kind);
-
-/** An event's details; a lab panel without a title says its size and what is out of range. */
-export function eventDetails({ kind, title, pending, values, out_of_range: out }) {
-  if (title || kind !== "panel" || values === null || values === undefined) return title ?? "";
-  // under review: only its size; the pending pill beside it says the rest
-  return t(out && !pending ? "overview.event.panel_out" : "overview.event.panel", { n: values, out });
-}
-
 /** Where a marker's name links to: its Labs page, if it is a lab marker. */
 export const markerHref = ({ code, category }) => (category === "lab" ? `#/labs/${encodeURIComponent(code)}` : null);
 
-// an average's decimals would be false precision: blood pressure is read in whole mmHg
-const tileNumber = (tile, value) => String(tile.average_days ? Math.round(value) : value);
+const PENCIL_LINES = 5; // forms; the review queue has them all
 
-/** "133/85" */
-export const tileHeadline = (tile) => tile.values.map(({ value }) => tileNumber(tile, value)).join("/");
+/** The forms awaiting review that Today names, newest first, and how many more there are. */
+export const pencilShown = (sources) =>
+  ({ shown: sources.slice(0, PENCIL_LINES), more: Math.max(0, sources.length - PENCIL_LINES) });
 
-export function tileNote(tile) {
-  if (tile.average_days) return t("overview.tile.average", { days: tile.average_days, n: tile.readings });
-  return tile.series.length ? t("overview.tile.latest") : "";
+/** One staging awaiting review, in a line: where from, which date, how many values. */
+export function pencilLine({ facility, document, panel_date: panel, staged_at: staged, total }) {
+  const from = facility || document || t("overview.pencil.no_source");
+  return [
+    from,
+    formatDate(panel || staged),
+    t("overview.pencil.values", { n: total }),
+  ].filter(Boolean).join(" · ");
 }
-
-export const tileAsOf = (tile) => t("overview.tile.as_of", { date: formatDate(tile.at) });
-
-/** For a tile with nothing in the window: when there last was a value, if ever. */
-export function tileEmptyLines(tile, days) {
-  const lines = [t("overview.tile.empty", { days })];
-  const old = tile.last_recorded;
-  if (old) {
-    const value = [old.values.join("/"), old.unit].filter(Boolean).join(" ");
-    lines.push(t("overview.tile.last_recorded", { value, date: formatDate(old.at) }));
-  }
-  return lines;
-}
-
-export function chartLabel(tile, name, days) {
-  const [{ points }] = tile.series;
-  return t("overview.tile.chart", {
-    name,
-    days,
-    n: points.length,
-    first: formatDate(points[0].at),
-    last: formatDate(points.at(-1).at),
-  });
-}
-
-/** What the readout says with the pointer at this time: each series' nearest point. */
-export function readoutAt(tile, time) {
-  const nearest = tile.series.map(({ points }) => points.reduce((best, point) =>
-    (Math.abs(Date.parse(point.at) - time) < Math.abs(Date.parse(best.at) - time) ? point : best)));
-  const value = nearest.map((point) => tileNumber(tile, point.value)).join("/");
-  return t("overview.tile.point", {
-    date: formatDate(nearest[0].at),
-    value: [value, tile.unit].filter(Boolean).join(" "),
-  });
-}
-
-const FEW_POINTS = 8; // with fewer, every point gets a dot: a line alone would suggest a steady record
 
 /**
- * The tile's chart: no axes, one 2px line per series and a dot on the last point, over the whole
- * window, so that two weeks of readings fill half of it. Its height spans at least 5% of the
- * values (chartRange), so a tiny change doesn't look like a large one. The tooltip paints on the chart's own
- * canvas, far too small for it here, so hovering only moves the pointer; the tile's readout says
- * the values.
+ * Home blood pressure, as the Vitals page reads it: the newest diary's mean by the ESH protocol,
+ * the same rounding (vitals-model's pressure), never a plain mean passed off as one. Null when
+ * there is nothing to say: no readings at all.
  */
-export function sparklineOption(tile, { from, to }) {
-  const range = chartRange(tile.series.flatMap(({ points }) => points.map(({ value }) => value)));
-  return {
-    animation: false,
-    grid: { left: 6, right: 6, top: 6, bottom: 6 },
-    xAxis: { type: "time", min: Date.parse(from), max: Date.parse(to), show: false },
-    yAxis: { type: "value", min: range?.[0] ?? "dataMin", max: range?.[1] ?? "dataMax", show: false },
-    tooltip: { trigger: "axis", showContent: false },
-    series: tile.series.map(({ name, points }) => ({
-      type: "line",
-      name,
-      symbolSize: 8,
-      lineStyle: { width: 2 },
-      data: points.map(({ at, value }, i) => ({
-        value: [Date.parse(at), value],
-        symbol: points.length < FEW_POINTS || i === points.length - 1 ? "circle" : "none",
-      })),
-    })),
-  };
+export function pressureView(bp) {
+  if (!bp || !bp.readings) return null;
+  const threshold = t("overview.bp.threshold", bp.threshold);
+  const { diary } = bp;
+  if (!diary) return { figure: null, lines: [t("overview.bp.no_diary")], threshold };
+  const state = diaryState(diary);
+  const period = t("overview.bp.period", { first: formatDate(diary.first_day), last: formatDate(diary.last_day) });
+  if (state === "followed" && diary.mean) {
+    return {
+      figure: `${pressure(diary.mean)} ${bp.unit}`,
+      lines: [t("overview.bp.protocol", { n: diary.mean.n, period, from: formatDate(diary.mean.from_day) })],
+      threshold,
+    };
+  }
+  if (state === "unrecorded") return { figure: null, lines: [t("overview.bp.unrecorded", { period })], threshold };
+  return { figure: null, lines: [t("overview.bp.not_followed", { period, min: bp.min_days, n: diary.counted_days })], threshold };
+}
+
+/** The one-line receipt: what the critical rules checked in the window, and what they never check. */
+export function receiptLine({ checked, panels, fired }, days) {
+  const what = checked
+    ? t("overview.receipt.checked", { days, n: checked, panels, fired })
+    : t("overview.receipt.none", { days });
+  return `${what} ${t("overview.receipt.limits")}`;
+}
+
+/**
+ * The page's blocks, in DESIGN.md's order, and only those with something to say: critical first,
+ * always; a block with nothing in it is left out rather than shown with a zero.
+ */
+export function todayBlocks(data) {
+  const { attention } = data;
+  const open = attention.out_of_range.length > 0
+    || attention.screening.overdue.length > 0
+    || attention.not_checked.rows.length > 0;
+  return [
+    attention.critical.length > 0 && "critical",
+    data.profile.missing.length > 0 && "profile",
+    "allergies", // never left out: "none known" is itself something to know, and to doubt
+    attention.pending.total > 0 && "pencil",
+    open && "open",
+    pressureView(data.blood_pressure) && "pressure",
+    !open && "counts", // with an open block, its first line
+    "receipt",
+  ].filter(Boolean);
 }

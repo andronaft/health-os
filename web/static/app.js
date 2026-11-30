@@ -14,9 +14,10 @@ const navLinks = new Map();
 // the last group until it is given a place.
 const NAV_GROUPS = [
   { title: "nav.group.today", ids: ["overview", "review"] },
+  // what goes to a doctor, right under Today: the reason the record is kept (DESIGN.md, PR 2)
+  { title: "nav.group.doctor", ids: ["report", "emergency"] },
   { title: "nav.group.results", ids: ["labs", "vitals", "food"] },
   { title: "nav.group.record", ids: ["timeline", "medications", "diagnoses", "habits"] },
-  { title: "nav.group.tools", ids: ["report"] },
 ];
 
 function groupPages(pages, groups = NAV_GROUPS) {

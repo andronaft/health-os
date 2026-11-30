@@ -165,7 +165,13 @@ def _read(request, build):
 
 
 def overview(request):
-    return _read(request, read_overview)
+    """?tz= the browser's zone: the home blood pressure is read in it, as on the Vitals page."""
+    try:
+        tz = parse_tz(request.query_params.get("tz"))
+    except ValueError:
+        return JSONResponse({"error": "tz must be a time zone name, e.g. Europe/Madrid"},
+                            status_code=400)
+    return _read(request, lambda conn, lang: read_overview(conn, lang, tz))
 
 
 def labs(request):

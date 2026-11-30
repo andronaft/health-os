@@ -893,7 +893,7 @@ th[aria-sort] {
 .overview {
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
+  gap: var(--space-5);
 }
 
 .overview h3 {
@@ -943,10 +943,17 @@ details > summary:hover {
   padding-inline-start: var(--space-4);
 }
 
-.overview-top {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr));
-  gap: var(--space-4);
+/* "Today" (DESIGN.md, PR 2): lines, not tables; the pencil mark in ink, not faded */
+.today-lines li + li {
+  margin-top: var(--space-1);
+}
+
+.today-mark {
+  color: var(--fg);
+}
+
+.today-receipt {
+  max-width: 70ch;
 }
 
 /* a sentence, not a big number: it must read as what it is, N of M of what was entered */

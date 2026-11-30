@@ -266,7 +266,8 @@ def bp_points(readings: list[dict], since: date, bucket: str) -> list[dict]:
             for (start, session), group in sorted(groups.items())]
 
 
-def _blood_pressure(conn, uid, since: date, bucket: str, tz: tzinfo, day_zone: tzinfo) -> dict:
+def _bp_readings(conn, uid, tz: tzinfo, day_zone: tzinfo) -> tuple[list[dict], int]:
+    """Every approved home reading, paired, and how many BP values wait for review."""
     rows = conn.execute(text(
         """SELECT type_code, effective_at, value_canonical, group_id, time_precision
            FROM v_observations
@@ -276,7 +277,24 @@ def _blood_pressure(conn, uid, since: date, bucket: str, tz: tzinfo, day_zone: t
         """SELECT count(*) FROM v_observations_pending
            WHERE user_id = :u AND type_code = ANY(:codes)"""),
         {"u": uid, "codes": list(BP_CODES)}).scalar()
-    readings = pair_readings(rows, tz, day_zone)
+    return pair_readings(rows, tz, day_zone), pending
+
+
+def latest_diary(conn, uid, tz: tzinfo | None = None) -> dict:
+    """The newest home diary exactly as the Vitals page summarises it (the protocol check and its
+    mean), for a page that shows only that one number: the Overview. `diary` is None when no run
+    of readings makes a diary yet."""
+    day_zone = _db_zone(conn)
+    tz = tz if isinstance(tz, ZoneInfo) else day_zone
+    readings, pending = _bp_readings(conn, uid, tz, day_zone)
+    found = diaries(readings)
+    return {"unit": "mmHg", "readings": len(readings), "pending_values": pending,
+            "diary": found[0] if found else None,
+            "min_days": DIARY_MIN_DAYS, "threshold": BP_THRESHOLD}
+
+
+def _blood_pressure(conn, uid, since: date, bucket: str, tz: tzinfo, day_zone: tzinfo) -> dict:
+    readings, pending = _bp_readings(conn, uid, tz, day_zone)
     return {
         "unit": "mmHg",
         "points": bp_points(readings, since, bucket),

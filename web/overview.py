@@ -1,37 +1,29 @@
-"""The Overview page's data (#54): what needs attention and the latest picture.
+"""The Overview page's data (#54): what needs attention, and only that (DESIGN.md, "Today: less").
 
 Everything get_health_summary says comes from core.health_summary.read_facts, the rows it renders,
 so the page and the summary can't disagree. Only approved values reach the numbers and the tiles
 (q.markers and q.series read v_observations); a pending value appears only in the pending list,
-or in the critical list when it can't wait for its review. Plain data, no model output.
+or in the critical list when it can't wait for its review. Home blood pressure is the Vitals
+page's own number (web.vitals.latest_diary): the newest diary by the ESH protocol, never a plain
+mean, so the two pages can't disagree. Plain data, no model output.
 """
 from __future__ import annotations
 
 import math
-from datetime import timedelta
+from datetime import timedelta, tzinfo
 
 from sqlalchemy import text
 
 from analytics.screening import DUE, OVERDUE
 from analytics.screening import for_user as screening_for_user
 from core import queries as q
-from core.health_summary import STALE_MONTHS, STALE_WATCH, is_alarming, read_facts
+from core.health_summary import STALE_MONTHS, STALE_WATCH, UNVERIFIABLE_SQL, is_alarming, read_facts
 from safety.critical_values import LANGUAGES, load_thresholds, message_for
 from safety.policy import DISCLAIMER
+from web.review import review_queue
+from web.vitals import latest_diary
 
 WINDOW_DAYS = 30
-AVERAGE_DAYS = 7
-PENDING_ROWS = 20   # the review queue page has them all; alarming ones always show in full
-EVENT_ROWS = 10
-
-# (tile, its markers, averaged over AVERAGE_DAYS?)
-TILES = [
-    ("blood_pressure", ("systolic_bp", "diastolic_bp"), True),
-    ("resting_hr", ("resting_hr",), False),
-    ("hrv", ("hrv",), False),
-    ("sleep_score", ("sleep_score",), False),
-    ("weight", ("body_weight",), False),
-]
 
 
 def _number(value) -> float | None:
@@ -39,56 +31,6 @@ def _number(value) -> float | None:
         return None
     value = float(value)
     return value if math.isfinite(value) else None
-
-
-def rolling_average(points: list[tuple], days: int = AVERAGE_DAYS) -> list[tuple]:
-    """[(at, value)], oldest first → one (at, mean, readings) per day with a reading: the mean of
-    all readings in the `days` days ending that day. `at` is that day's last reading."""
-    last_of_day = {at.date(): at for at, _ in points}
-    out = []
-    for day, at in last_of_day.items():
-        start = day - timedelta(days=days - 1)
-        window = [value for t, value in points if start <= t.date() <= day]
-        out.append((at, sum(window) / len(window), len(window)))
-    return out
-
-
-def _tile(conn, uid, tile: str, codes: tuple, averaged: bool, latest: dict, names: dict,
-          today) -> dict:
-    series, values, ats, unit, readings = [], [], [], None, None
-    for code in codes:
-        days = WINDOW_DAYS + (AVERAGE_DAYS - 1 if averaged else 0)
-        rows = [p for p in q.series(conn, uid, code, days=days)["points"]
-                if _number(p["value_canonical"]) is not None]
-        raw = [(p["effective_at"], _number(p["value_canonical"])) for p in rows]
-        if averaged:
-            since = today - timedelta(days=WINDOW_DAYS)
-            shown = [(at, round(mean, 1), n) for at, mean, n in rolling_average(raw)
-                     if at.date() >= since]
-        else:
-            shown = [(at, value, None) for at, value in raw]
-        if not shown:
-            continue
-        at, value, n = shown[-1]
-        unit = rows[-1]["canonical_unit"]
-        readings = readings if n is None else max(readings or 0, n)
-        ats.append(at)
-        series.append({"code": code, "name": names.get(code, code),
-                       "points": [{"at": a, "value": v} for a, v, _ in shown]})
-        # an average has no status of its own, and a lone reading's would misdescribe it
-        values.append({"code": code, "value": value,
-                       "status": None if averaged else rows[-1]["status"]})
-    last_recorded = None
-    if not series:  # nothing in the window: say when there last was, not just "no values"
-        old = [latest[c] for c in codes if c in latest and _number(latest[c]["value_canonical"])
-               is not None]
-        if old:
-            last_recorded = {"at": max(m["effective_at"] for m in old),
-                             "unit": old[0]["canonical_unit"],
-                             "values": [_number(m["value_canonical"]) for m in old]}
-    return {"id": tile, "average_days": AVERAGE_DAYS if averaged and series else None,
-            "readings": readings, "unit": unit, "at": max(ats) if ats else None,
-            "values": values, "series": series, "last_recorded": last_recorded}
 
 
 def _marker_row(m: dict, names: dict) -> dict:
@@ -99,13 +41,17 @@ def _marker_row(m: dict, names: dict) -> dict:
             "ref_max": _number(m["ref_max"]), "status": m["status"], "at": m["effective_at"]}
 
 
-def _out_row(m: dict, names: dict, still_open: dict | None) -> dict:
+def _out_row(m: dict, names: dict, still_open: dict | None, visits: list) -> dict:
     """An out-of-range marker, and for a lab one since when it has been out of range in a row and
-    whether a newer value of it waits for review (q.open_results)."""
+    whether a newer value of it waits for review (q.open_results). `visit_after`: the first doctor
+    visit on the timeline after the value, a question for the user (did they show it?), not a fact
+    that a doctor saw it."""
+    after = [v for v in visits if v > m["effective_at"]]
     return {**_marker_row(m, names),
             "since": still_open["since"] if still_open else None,
             "streak": still_open["streak"] if still_open else None,
-            "newer_pending": bool(still_open and still_open["newer_pending"])}
+            "newer_pending": bool(still_open and still_open["newer_pending"]),
+            "visit_after": min(after) if after else None}
 
 
 def _pending_row(p, names: dict) -> dict:
@@ -156,61 +102,73 @@ def _screening(conn, uid) -> dict:
             "no_record": [r for r in rows if r["status"] == DUE]}
 
 
-def overview(conn, lang: str = "en") -> dict:
+def _pencil(conn, lang: str) -> dict:
+    """Values awaiting review, one line per staging they came in (the review queue's own grouping):
+    where from, which date, how many. Their numbers stay on the review page: they are not facts."""
+    queue = review_queue(conn, lang)
+    return {"total": queue["total"],
+            "sources": [{key: source[key] for key in (
+                "source_id", "channel", "staged_at", "panel_date", "facility", "document",
+                "total", "alarming", "unmapped")} for source in queue["sources"]]}
+
+
+def _receipt(conn, uid, since) -> dict:
+    """What the critical-values rule-engine checked in the window: values of a marker that has a
+    critical threshold, entered with a number it could compare (approved or awaiting review: the
+    check runs before review), and how many of them it flagged. Only lab markers have thresholds."""
+    row = conn.execute(text(
+        f"""SELECT count(*) AS checked, count(DISTINCT o.panel_id) AS panels,
+                   count(*) FILTER (WHERE o.status = 'critical') AS fired
+            FROM observations o
+            WHERE o.user_id = :u AND o.deleted_at IS NULL AND o.effective_at >= :since
+              AND o.review_status IN ('approved', 'pending') AND o.value_numeric IS NOT NULL
+              AND EXISTS (SELECT 1 FROM critical_thresholds ct WHERE ct.type_id = o.type_id)
+              AND NOT {UNVERIFIABLE_SQL}"""), {"u": uid, "since": since}).mappings().one()
+    return {"since": since, **row}
+
+
+def overview(conn, lang: str = "en", tz: tzinfo | None = None) -> dict:
+    """`tz`: the browser's zone, in which a diary's days and its mornings and evenings are read,
+    as on the Vitals page; None is the database's."""
     lang = lang if lang in LANGUAGES else "en"
     uid = q.user_id(conn)
     now = conn.execute(text("SELECT now()")).scalar()
+    since = now - timedelta(days=WINDOW_DAYS)
     names = q.marker_names(conn, lang)
     facts = read_facts(conn, uid)
     markers = q.markers(conn, uid)
-    latest = {m["type_code"]: m for m in markers}
 
     prof = facts["profile"]
     in_range = sum(m["status"] == "normal" for m in markers)
     out_of_range = [m for m in markers if m["status"] in ("low", "high")]
     still_open = {r["type_code"]: r for r in q.open_results(conn, uid)["open"]}
     n_critical = sum(m["status"] == "critical" for m in markers)
-    pending = facts["pending"]
-    ordered = sorted(pending, key=lambda p: (not is_alarming(p), not p["unmapped"]))
-    last_panel_pending = bool(facts["last_panel"] and conn.execute(
-        text("""SELECT EXISTS (SELECT 1 FROM observations o JOIN panels p ON p.id = o.panel_id
-                               WHERE p.user_id=:u AND p.panel_date=:d
-                                 AND o.review_status='pending' AND o.deleted_at IS NULL)"""),
-        {"u": uid, "d": facts["last_panel"]},
-    ).scalar())
+    visits = conn.execute(text(
+        """SELECT at FROM health_timeline
+           WHERE user_id = :u AND kind = 'visit' AND at <= now() ORDER BY at"""),
+        {"u": uid}).scalars().all()
 
     return {
-        "window": {"days": WINDOW_DAYS, "from": now - timedelta(days=WINDOW_DAYS), "to": now},
+        "window": {"days": WINDOW_DAYS, "from": since, "to": now},
         "profile": {
             "age": facts["age"],
             "sex": prof["sex"] if prof else None,
-            "blood_type": prof["blood_type"] if prof else None,
-            "rh_factor": prof["rh_factor"] if prof else None,
-            "height_cm": _number(prof["height_cm"]) if prof else None,
             "missing": [f for f in ("date_of_birth", "sex") if not (prof and prof[f])],
         },
         "allergies": [dict(a) for a in facts["allergies"]],
-        "diagnoses": [dict(d) for d in facts["diagnoses"]],
-        "medications": [{**m, "dose_amount": _number(m["dose_amount"]),
-                         "times_per_day": _number(m["times_per_day"])}
-                        for m in facts["medications"]],
-        "habits": [dict(h) for h in facts["habits"]],
         "coverage": {
             "recorded": len(markers),
             "in_range": in_range,
             "out_of_range": len(out_of_range) + n_critical,
             "no_range": len(markers) - in_range - len(out_of_range) - n_critical,
             "last_panel": facts["last_panel"],
-            "last_panel_pending": last_panel_pending,
         },
         "attention": {
-            "critical": _critical(markers, pending, names, lang, conn,
+            "critical": _critical(markers, facts["pending"], names, lang, conn,
                                   facts["unverifiable_approved"]),
             "disclaimer": DISCLAIMER,
-            "pending": {"total": len(pending),
-                        "unmapped": sum(bool(p["unmapped"]) for p in pending),
-                        "rows": [_pending_row(p, names) for p in ordered[:PENDING_ROWS]]},
-            "out_of_range": [_out_row(m, names, still_open.get(m["type_code"]))
+            "pending": _pencil(conn, lang),
+            "out_of_range": [_out_row(m, names, still_open.get(m["type_code"]), visits)
                              for m in out_of_range],
             "screening": _screening(conn, uid),
             "not_checked": {
@@ -221,7 +179,6 @@ def overview(conn, lang: str = "en") -> dict:
                          for s in facts["stale"]],
             },
         },
-        "tiles": [_tile(conn, uid, tile, codes, averaged, latest, names, now.date())
-                  for tile, codes, averaged in TILES],
-        "events": q.recent_events(conn, uid, EVENT_ROWS),
+        "blood_pressure": latest_diary(conn, uid, tz),
+        "receipt": _receipt(conn, uid, since),
     }
