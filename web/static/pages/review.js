@@ -5,16 +5,13 @@
 // person's own words, so the page gives them the sentence to send.
 
 import { api } from "../api.js";
-import { dataTable, el, emptyState, formatDate, formatRange, stamp, stampDate } from "../components.js";
+import { dataTable, el, emptyState, stamp } from "../components.js";
 import { LANG, t } from "../strings.js";
 import { copyText } from "./emergency-model.js";
 import {
-  approvePhrase, formHeading, formIntro, formStamp, lineName, lineNote, mapPhrase, numberText, originalText,
+  approvePhrase, formHeading, formIntro, formStamp, lineName, linesTableOptions, mapPhrase, numberText, originalText,
   printedAs, summaryText,
 } from "./review-model.js";
-
-const FILTER_ABOVE = 8;
-const quiet = (text) => el("p", { class: "quiet" }, text);
 
 /** The old way, for a browser without the Clipboard API: a selected off-screen textarea. */
 function execCopy(text) {
@@ -48,7 +45,8 @@ function sayThis(text, { copy = true } = {}) {
       button.timer = setTimeout(() => { status.textContent = ""; }, 4000);
     },
   }, t("review.copy"));
-  return el("div", { class: "review-say" }, quote, copy && el("p", {}, button, " ", status));
+  // its own class: the button and its status stay readable under the privacy blur, the sentence doesn't
+  return el("div", { class: "review-say" }, quote, copy && el("p", { class: "review-copy" }, button, " ", status));
 }
 
 function nameCell(row) {
@@ -56,21 +54,14 @@ function nameCell(row) {
   return printed ? el("span", {}, lineName(row), el("br"), el("span", { class: "quiet" }, printed)) : lineName(row);
 }
 
+// how a cell is drawn, by column; the columns themselves (what sorts, what filters) are the model's
+const RENDER = { name: nameCell, number: numberText };
+
 function linesTable(source) {
+  const options = linesTableOptions(source);
   return dataTable({
-    caption: t("review.table.caption", { form: formHeading(source) }),
-    rows: source.rows,
-    filterable: source.rows.length > FILTER_ABOVE,
-    columns: [
-      { key: "name", label: t("review.col.test"), value: lineName, render: nameCell },
-      { key: "number", label: t("review.col.number"), numeric: true, value: (row) => row.value, render: numberText, text: numberText },
-      { key: "unit", label: t("review.col.unit"), value: (row) => row.unit ?? null },
-      { key: "at", label: t("review.col.date"), value: (row) => formatDate(row.at), render: (row) => stampDate(row.at) },
-      { key: "range", label: t("review.col.range"), value: formatRange, sortable: false },
-      { key: "note", label: t("review.col.note"), wrap: true, value: lineNote },
-      // why a line came back to be checked again, when it says: most lines have no notes
-      source.rows.some((row) => row.notes) && { key: "notes", label: t("review.col.notes"), wrap: true, sortable: false },
-    ].filter(Boolean),
+    ...options,
+    columns: options.columns.map((column) => ({ ...column, render: RENDER[column.key] ?? column.show })),
   });
 }
 

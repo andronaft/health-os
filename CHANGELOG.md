@@ -34,9 +34,12 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   what the page is, names each waiting form by its lab and date with its ◌ stamp, says where the
   original is (this page cannot show it), asks to check the number, the unit and the date of every
   line (each in its own column, numbers in plain type), and gives the sentence to send the
-  assistant once every line matches, with a Copy button; what to do when a line does not match or
-  the machine did not recognize a test is said too. The page stays read-only. The staging id,
-  channel and MCP tool names moved under "Technical details".
+  assistant once every line matches, with a Copy button. The sentence names the staging by its id
+  and the date the assistant's list shows, so two forms of one day can't be mixed up. What to do
+  when the machine did not recognize a test is said too, and so is what can't be done yet: nothing
+  corrects or removes a waiting value, so a line that doesn't match stays unconfirmed. The page
+  stays read-only. The channel and MCP tool names moved under "Technical details". Dates on the
+  stamps are the browser's day: the database sends times in UTC.
 
 ### Added
 - Emergency packet (#74): `core/emergency.py` builds, from approved data only and with no model,

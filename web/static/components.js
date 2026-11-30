@@ -75,14 +75,31 @@ function stampMark(state) {
 /** Anything unrecognised is the pencil: a stamp must never claim more than the record says. */
 export const stampState = (state) => (STAMP_STATES.includes(state) ? state : "read");
 
-/** "27 November" in `lang`; the year only when it isn't this year's. A calendar day, not a moment. */
-export function stampDate(iso, lang = LANG, today = new Date()) {
-  const day = formatDate(iso);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return "";
-  const date = new Date(`${day}T00:00:00Z`);
-  const options = { day: "numeric", month: "long", timeZone: "UTC" };
-  if (date.getUTCFullYear() !== today.getFullYear()) options.year = "numeric";
-  return new Intl.DateTimeFormat(STAMP_LOCALES[lang] ?? STAMP_LOCALES.en, options).format(date);
+/**
+ * "27 November" in `lang`; the year only when it isn't this year's.
+ * A moment (an ISO string with a time: when a form was read in, when a value was confirmed) is the
+ * day it was in `timeZone`, by default the browser's: the database sends it in its own zone (UTC),
+ * where a form read in just after midnight in Valencia is still the day before. A bare date, or any
+ * date with `calendar: true` (a form's date, stored as midnight UTC), is that calendar day as sent.
+ */
+export function stampDate(iso, lang = LANG, today = new Date(), { calendar = false, timeZone } = {}) {
+  const text = iso ? String(iso) : "";
+  const locale = STAMP_LOCALES[lang] ?? STAMP_LOCALES.en;
+  let date;
+  let zone = "UTC";
+  if (!calendar && /^\d{4}-\d{2}-\d{2}T\d/.test(text)) {
+    date = new Date(text);
+    zone = timeZone;
+  } else {
+    const day = formatDate(text);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(day)) date = new Date(`${day}T00:00:00Z`);
+  }
+  if (!date || Number.isNaN(date.getTime())) return "";
+  const year = (d) => new Intl.DateTimeFormat("en", { year: "numeric", timeZone: zone }).format(d);
+  const nowYear = new Intl.DateTimeFormat("en", { year: "numeric", timeZone }).format(today);
+  const options = { day: "numeric", month: "long", timeZone: zone };
+  if (year(date) !== nowYear) options.year = "numeric";
+  return new Intl.DateTimeFormat(locale, options).format(date);
 }
 
 /** Where a value came from, in a stamp's words: { kind: "form", lab } | { kind: "hand" | "demo" }. */
@@ -100,13 +117,13 @@ export function stampSource(source, lang = LANG) {
  * "not confirmed yet"); for "approved", "you" (else it was stored as confirmed, with no review).
  * An unconfirmed value or one stored as confirmed has no date to give: none is invented.
  */
-export function stampText({ state, by, date, source } = {}, { lang = LANG, today = new Date() } = {}) {
+export function stampText({ state, by, date, source } = {}, { lang = LANG, today = new Date(), timeZone } = {}) {
   const key = stampState(state);
   let wordKey = "stamp.shown";
   if (key === "read") wordKey = by === "machine" ? "stamp.read" : "stamp.unconfirmed";
   if (key === "approved") wordKey = by === "you" ? "stamp.approved_you" : "stamp.approved_stored";
   const word = tStamp(lang, wordKey);
-  const dated = wordKey === "stamp.unconfirmed" || wordKey === "stamp.approved_stored" ? "" : stampDate(date, lang, today);
+  const dated = wordKey === "stamp.unconfirmed" || wordKey === "stamp.approved_stored" ? "" : stampDate(date, lang, today, { timeZone });
   let text = dated ? tStamp(lang, "stamp.dated", { word, date: dated }) : word;
   const from = stampSource(source, lang);
   if (from) text = tStamp(lang, "stamp.sourced", { text, source: from });

@@ -2405,6 +2405,14 @@ body.privacy-blur :is(main .view, .obs-body) .stamp .stamp-detail {
   font-size: 1rem;
 }
 
+/* every line is pending (for screen readers): drawn in plain type, without the hatching of other
+   pages' pending rows; the ◌ stamp above the table says it */
+.review tr[data-pending] td {
+  background: none;
+  color: var(--fg);
+  font-style: normal;
+}
+
 .review-copy-status {
   color: var(--muted);
 }
@@ -2426,7 +2434,7 @@ body.privacy-blur :is(main .view, .obs-body) .stamp .stamp-detail {
 
 /* under the blur: the page's own explanations stay readable; what names a form (lab, date) does not
    (its heading is .private) */
-body.privacy-blur main .view :is(.review-what *, .review-step > h3, .review-step > p, .review-check) {
+body.privacy-blur main .view :is(.review-what *, .review-step > h3, .review-step > p, .review-check, p.review-copy) {
   filter: none;
 }
 

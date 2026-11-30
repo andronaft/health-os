@@ -625,8 +625,8 @@ test("an out-of-range row says how long it has been out of range and if a newer 
 // ---- Review queue (#58) -----------------------------------------------------------------------
 
 import {
-  approvePhrase, formHeading, formIntro, formStamp, lineName, lineNote, mapPhrase, numberText, originalText, printedAs,
-  summaryText,
+  approvePhrase, formHeading, formIntro, formStamp, lineColumns, lineName, lineNote, linesDays, linesTableOptions, mapPhrase, numberText,
+  originalText, printedAs, summaryText,
 } from "../web/static/pages/review-model.js";
 
 const staging = (extra = {}) => ({
@@ -640,6 +640,7 @@ const staging = (extra = {}) => ({
   total: 3,
   unmapped: 0,
   alarming: 0,
+  rows: [{ name: "Potassium", raw_name: "Калій", value: 4.4, unit: "mmol/L", at: "2026-11-17T00:00:00+00:00" }],
   ...extra,
 });
 const NOW = new Date("2026-11-30T12:00:00Z");
@@ -667,17 +668,55 @@ test("the review page says what happened, where the original is, and nothing tec
   assert.equal(summaryText({ total: 5, sources: [staging(), staging()] }), "5 values from 2 forms are waiting for someone to check them against the form.");
   // the words a newcomer reads carry no tool names, ids or channels: those are under "Technical details"
   const plain = [formHeading(staging(), NOW), formIntro(staging()), originalText(staging()), summaryText({ total: 3, sources: [staging()] }),
-    approvePhrase(staging(), NOW), t("review.what.body"), t("review.what.read_only"), t("review.match.how"), t("review.mismatch.how")];
+    t("review.what.body"), t("review.what.read_only"), t("review.match.how"), t("review.mismatch.how")];
   for (const text of plain) assert.doesNotMatch(text, /mcp|approve_staged|map_pending|staging|source_id|uuid/i, text);
   assert.match(t("review.tech.tools"), /approve_staged_source/);
 });
 
-test("the sentence to send the assistant names the lab and the day, and says the person checked", () => {
-  assert.equal(approvePhrase(staging(), NOW),
-    "Confirm the lab results from Demo Lab dated 17 November: I have checked every number, unit and date against the form.");
-  assert.equal(approvePhrase(staging({ facility: null, panel_date: null }), NOW),
-    "Confirm the lab results dated 18 November: I have checked every number, unit and date against the form.");
-  assert.equal(mapPhrase(staging(), { raw_name: "Фер." }, NOW), "On the Demo Lab form dated 17 November, the line “Фер.” is …");
+test("the sentence to send the assistant names the staging by its id and the day its list shows", () => {
+  assert.equal(approvePhrase(staging()),
+    "Confirm staging 00000000-0000-0000-0000-000000000001, the lab results from Demo Lab dated 2026-11-17: I have checked every number, unit and date against the form.");
+  // two stagings of one lab on one day: the sentences differ, by the id
+  const other = staging({ source_id: "00000000-0000-0000-0000-000000000002" });
+  assert.notEqual(approvePhrase(staging()), approvePhrase(other));
+  // the date is the lines' (effective_at, as list_pending_reviews prints it), not when it was staged
+  assert.doesNotMatch(approvePhrase(staging()), /2026-11-18|18 November/);
+  assert.equal(linesDays(staging({ rows: [{ at: "2026-11-17T00:00:00+00:00" }, { at: "2026-11-15T00:00:00+00:00" }] })), "2026-11-15 – 2026-11-17");
+  assert.match(approvePhrase(staging({ facility: null })), /^Confirm staging [0-9a-f-]{36}, the lab results dated 2026-11-17:/);
+  assert.equal(mapPhrase(staging(), { raw_name: "Фер." }), "In staging 00000000-0000-0000-0000-000000000001, the line “Фер.” is …");
+});
+
+test("values entered by hand are not called lab results, in the heading or in the sentence", () => {
+  const manual = staging({ channel: "manual", panel_date: null, facility: null });
+  assert.equal(formHeading(manual, NOW), "Values that came in on 18 November");
+  assert.equal(approvePhrase(manual),
+    "Confirm staging 00000000-0000-0000-0000-000000000001, the values dated 2026-11-17: I have checked every number, unit and date against where they were written down.");
+  assert.doesNotMatch(approvePhrase(manual), /lab results|the form/);
+});
+
+test("every line of a waiting form is a pending row, for screen readers", () => {
+  const options = linesTableOptions(staging({ rows: [{ name: "A", at: "2026-11-17" }, { name: "B", at: "2026-11-17" }] }), NOW);
+  assert.equal(typeof options.pending, "function");
+  assert.ok(options.rows.every((row) => options.pending(row) === true));
+  assert.equal(options.filterable, false);
+  assert.equal(options.caption, "What the machine read: Lab results from Demo Lab, dated 17 November");
+});
+
+test("the lines' date filters by what it shows as well as by its ISO date", () => {
+  const rows = [
+    { name: "Potassium", raw_name: "Potassium", value: 4.4, unit: "mmol/L", at: "2026-11-24T00:00:00+00:00" },
+    { name: "Ferritin", raw_name: "Ferritin", value: 35, unit: "ng/mL", at: "2026-10-02T00:00:00+00:00" },
+  ];
+  const columns = lineColumns(rows, NOW);
+  assert.deepEqual(filterRows(rows, columns, "November").map((r) => r.name), ["Potassium"]);
+  assert.deepEqual(filterRows(rows, columns, "24 nov").map((r) => r.name), ["Potassium"]);
+  assert.deepEqual(filterRows(rows, columns, "2026-10").map((r) => r.name), ["Ferritin"]);
+  const date = columns.find((c) => c.key === "at");
+  assert.equal(date.show(rows[0]), "24 November");
+  // a form's date is its calendar day, whatever the browser's zone
+  assert.equal(date.show({ at: "2026-11-24T00:00:00+00:00" }), "24 November");
+  // sorted by the ISO date, not by the words
+  assert.deepEqual(sortRows(rows, date).map((r) => r.name), ["Ferritin", "Potassium"]);
 });
 
 test("each line: its number apart from its unit, and what to look out for", () => {
@@ -1726,8 +1765,18 @@ test("a stamp never claims more than the record says", () => {
 
 test("a stamp's day: the year only when it isn't this year's, a calendar day in any time zone", () => {
   assert.equal(stampDate("2025-11-27", "uk", STAMP_NOW), "27 листопада 2025 р.");
+  assert.equal(stampDate("2025-11-27T10:00:00+00:00", "en", STAMP_NOW, { timeZone: "Europe/Madrid" }), "27 November 2025");
   assert.equal(stampDate("2025-11-27", "en", STAMP_NOW), "27 November 2025");
-  assert.equal(stampDate("2026-01-01T23:30:00-05:00", "en", STAMP_NOW), "1 January");
+  // a moment is the day it was where the browser is: read in just after midnight in Valencia
+  assert.equal(stampDate("2026-11-26T23:30:00+00:00", "en", STAMP_NOW, { timeZone: "Europe/Madrid" }), "27 November");
+  assert.equal(stampDate("2026-11-26T23:30:00+00:00", "en", STAMP_NOW, { timeZone: "UTC" }), "26 November");
+  assert.equal(stampText({ state: "read", by: "machine", date: "2026-11-26T23:30:00+00:00" }, { today: STAMP_NOW, timeZone: "Europe/Madrid" }).text,
+    "read by the machine on 27 November");
+  // a form's date, stored as midnight UTC, stays its calendar day in any zone
+  assert.equal(stampDate("2026-11-27T00:00:00+00:00", "en", STAMP_NOW, { calendar: true }), "27 November");
+  assert.equal(stampDate("2026-11-27", "en", STAMP_NOW, { timeZone: "America/New_York" }), "27 November");
+  // the year: a moment of 31 December in UTC is already next year in Tokyo
+  assert.equal(stampDate("2025-12-31T20:00:00+00:00", "en", STAMP_NOW, { timeZone: "Asia/Tokyo" }), "1 January");
   assert.equal(stampDate(null, "en", STAMP_NOW), "");
   assert.equal(stampDate("garbage", "en", STAMP_NOW), "");
 });
