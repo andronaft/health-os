@@ -281,7 +281,8 @@ const EN = {
   "obs.open_other": "{name}: where its value comes from",
   "obs.loading": "Loading…",
   "obs.not_found": "This value is no longer in the record (deleted, or never there).",
-  "obs.pending": "Not reviewed yet: this value is not a fact until it is approved in the review queue.",
+  "obs.pending": "Not confirmed yet: this value counts nowhere until you check it against the form and confirm it.",
+  "obs.pending.queue": "What to check",
   "obs.no_unit": "no unit",
   "obs.form.title": "On the form",
   "obs.form.raw_name": "Printed as “{name}”",
@@ -309,24 +310,9 @@ const EN = {
   "obs.range.kind.optimal": "optimal",
   "obs.range.sex.male": "men",
   "obs.range.sex.female": "women",
-  "obs.review.title": "Review",
-  "obs.review.status": "Review status: {status}",
-  "obs.review.status.approved": "approved",
-  "obs.review.status.pending": "pending",
-  "obs.review.status.rejected": "rejected",
-  "obs.review.channel": "Came in by: {channel}",
-  "obs.review.channel.manual": "entered by hand",
-  "obs.review.channel.mcp": "the assistant, from a form",
-  "obs.review.channel.seed": "the demo data",
-  "obs.review.staged": "Recorded on {date}",
-  "obs.review.not_yet": "Not reviewed yet.",
-  "obs.review.reviewed": "Approved on {date} by {by}",
-  "obs.review.by_you": "you",
-  "obs.review.approved_on": "Approved on {date}",
-  "obs.review.source_reviewed": "Approved; its source was last approved on {date}",
-  "obs.review.no_review": "No separate review recorded: it was stored as approved.",
+  "obs.chain.title": "How it got into the record",
+  "obs.review.source_reviewed": "This value has no confirmation date of its own: its form was last confirmed on {date}.",
   "obs.notes.title": "Notes",
-  "obs.source.title": "Source",
   "obs.doc.label": "Document: {doc}",
   "obs.doc.none": "none stored",
   "obs.doc.untitled": "untitled",
@@ -526,29 +512,63 @@ const EN = {
   "record.habit.smoking_years": "{n} years of smoking",
   "record.habit.smoking_years_one": "1 year of smoking",
 
-  // the review queue (#58): nothing here is a fact yet; the page approves nothing
-  "review.summary": "{n} values are awaiting review.",
-  "review.summary_one": "1 value is awaiting review.",
-  "review.note": "Not yet facts: what was read from a form or entered, before you checked it. They count towards nothing on the other pages until they are approved.",
-  "review.read_only": "This page is read-only. To approve a staging, tell your MCP client to approve it by its id (approve_staged_source); to give an unrecognized row its marker, use map_pending_observation.",
-  "review.alarming": "{n} of these values cannot wait for the review.",
-  "review.alarming_one": "1 of these values cannot wait for the review.",
+  // the review page (#58), in plain words for someone who has never seen health-os; the page itself
+  // confirms nothing: the person does, by telling the assistant
+  "review.summary": "{n} values are waiting for someone to check them against the form.",
+  "review.summary_one": "1 value is waiting for someone to check it against the form.",
+  "review.summary_forms": "{n} values from {forms} forms are waiting for someone to check them against the form.",
+  "review.alarming": "{n} of them may not be safe to leave waiting: look at them first.",
+  "review.alarming_one": "1 of them may not be safe to leave waiting: look at it first.",
   "review.alarming_link": "See the top of the Overview",
-  "review.none": "No values are awaiting review.",
-  "review.source.panel": "{type}, {date}",
-  "review.source.lab_panel": "Lab panel",
-  "review.source.staged": "Staged on {date}",
-  "review.source.values": "{n} values",
-  "review.source.values_one": "1 value",
-  "review.source.unmapped": "{n} not recognized",
-  "review.source.unmapped_one": "1 not recognized",
-  "review.source.alarming": "{n} cannot wait",
-  "review.source.alarming_one": "1 cannot wait",
-  "review.source.staged_via": "staged {date} via {channel}",
-  "review.source.staged_on": "staged {date}",
-  "review.source.id": "Staging id:",
+  "review.none": "Nothing is waiting to be checked.",
+  "review.what.title": "What is this page?",
+  "review.what.body": "When the assistant reads a lab form, health-os doesn't take its word for it. Each number waits here until a person compares it with the form. Until then it counts nowhere: not on the charts, not in the other pages.",
+  "review.what.read_only": "This page only shows. Nothing you do here changes the record: you confirm by telling the assistant, in the chat where you talk to it.",
+  "review.what.step1": "Have the form in front of you: the paper, or its file.",
+  "review.what.step2": "For each line below, check the number, the unit and the date against the form.",
+  "review.what.step3": "If every line matches, copy the sentence under the form and send it to the assistant. If one doesn't, don't confirm: tell the assistant which line is different.",
+  "review.form.lab": "Lab results from {lab}, dated {date}",
+  "review.form.no_lab": "Lab results dated {date}",
+  "review.form.staged": "Values that came in on {date}",
+  "review.form.intro_machine": "The assistant read {n} values from this form. None of them is in the record yet.",
+  "review.form.intro_machine_one": "The assistant read 1 value from this form. It is not in the record yet.",
+  "review.form.intro": "{n} values were entered and are not confirmed yet. None of them is in the record yet.",
+  "review.form.intro_one": "1 value was entered and is not confirmed yet. It is not in the record yet.",
+  "review.original.file": "The form's file is stored as “{doc}”, but this page can't show it: compare with that file, or with the paper form in your hands.",
+  "review.original.none": "The original form isn't stored here: compare with the paper form in your hands.",
+  "review.check.title": "Check each line",
+  "review.check.how": "Three things on every line: the number, the unit, the date. A line that looks right but has a different unit is not the same result.",
+  "review.table.caption": "What the machine read: {form}",
+  "review.col.test": "Test",
+  "review.col.number": "Number",
+  "review.col.unit": "Unit",
+  "review.col.date": "Date",
+  "review.col.range": "Range on the form",
+  "review.col.note": "Look out",
+  "review.col.notes": "Why it is back",
   "review.printed_as": "on the form: “{name}”",
-  "review.col.notes": "Notes",
+  "review.line.critical": "Beyond an alarm limit: don't wait for this check, see the top of the Overview.",
+  "review.line.unit": "The machine doesn't know this unit, so it couldn't check the number against the alarm limits. Look at it yourself.",
+  "review.line.limit": "Only a limit was printed (like “<5”), so the number couldn't be checked against the alarm limits.",
+  "review.line.unmapped": "The machine didn't recognize this test's name. See below.",
+  "review.unmapped.title": "Tell the assistant which test it is",
+  "review.unmapped.how": "The machine couldn't tell which test these lines are. Until someone tells it, they stay unconfirmed. Say it in your own words, for example:",
+  "review.match.title": "If every line matches",
+  "review.match.how": "Copy this sentence and send it to the assistant. It confirms these values only when you ask it to.",
+  "review.match.how_partial": "Copy this sentence and send it to the assistant. The lines it didn't recognize stay unconfirmed until you tell it which tests they are.",
+  "review.mismatch.title": "If a line doesn't match",
+  "review.mismatch.how": "Don't confirm. Tell the assistant which line is different and what the form says. Until you confirm, nothing from this form counts anywhere.",
+  "review.say.approve_lab": "Confirm the lab results from {lab} dated {date}: I have checked every number, unit and date against the form.",
+  "review.say.approve": "Confirm the lab results dated {date}: I have checked every number, unit and date against the form.",
+  "review.say.map_lab": "On the {lab} form dated {date}, the line “{name}” is …",
+  "review.say.map": "On the form dated {date}, the line “{name}” is …",
+  "review.copy": "Copy the sentence",
+  "review.copied": "Copied",
+  "review.copy_failed": "Copying was blocked: the sentence is selected, press Ctrl+C or ⌘C",
+  "review.tech.title": "Technical details",
+  "review.tech.id": "Staging id:",
+  "review.tech.channel": "Came in through:",
+  "review.tech.tools": "The assistant confirms with the MCP tool approve_staged_source (by the staging id) and names an unrecognized line with map_pending_observation. The assistant is told to run them only when you ask it to.",
 
   // the doctor-visit report's controls (#60); the report itself has its own words, in its own
   // language: pages/report-strings.js
@@ -770,6 +790,64 @@ const EN = {
   "emergency.card.overflow_print": "Does not fit on a credit-card size card: printed taller, nothing cut.",
 };
 
+const fill = (text, vars) => text.replace(/\{(\w+)\}/g, (whole, name) => vars[name] ?? whole);
+
 export function t(key, vars = {}) {
-  return (EN[key] ?? key).replace(/\{(\w+)\}/g, (whole, name) => vars[name] ?? whole);
+  return fill(EN[key] ?? key, vars);
+}
+
+// ---- the three stamps (◌ ● ◉): who put a value down, in every language a sheet is printed in ----
+// Each one starts with its word ({word}), so the word can stay readable under the privacy blur while
+// its date and source are blurred. "Shown to a doctor", never "seen by": the person knows only that
+// they showed it, not what the doctor read or agreed with.
+const STAMPS = {
+  en: {
+    "stamp.read": "read by the machine",
+    "stamp.unconfirmed": "not confirmed yet",
+    "stamp.approved_you": "confirmed by you",
+    "stamp.approved_stored": "stored as confirmed",
+    "stamp.shown": "shown to a doctor",
+    "stamp.dated": "{word} on {date}",
+    "stamp.sourced": "{text}, {source}",
+    "stamp.source.form": "from the {lab} form",
+    "stamp.source.form_unnamed": "from a form",
+    "stamp.source.hand": "entered by hand",
+    "stamp.source.demo": "from the demo data",
+  },
+  uk: {
+    "stamp.read": "прочитала машина",
+    "stamp.unconfirmed": "ще не підтверджено",
+    "stamp.approved_you": "підтвердили ви",
+    "stamp.approved_stored": "записано як підтверджене",
+    "stamp.shown": "показано лікарю",
+    "stamp.dated": "{word} {date}",
+    "stamp.sourced": "{text}, {source}",
+    "stamp.source.form": "з бланка {lab}",
+    "stamp.source.form_unnamed": "з бланка",
+    "stamp.source.hand": "внесено вручну",
+    "stamp.source.demo": "з демонстраційних даних",
+  },
+  es: {
+    "stamp.read": "leído por la máquina",
+    "stamp.unconfirmed": "aún sin confirmar",
+    "stamp.approved_you": "confirmado por usted",
+    "stamp.approved_stored": "guardado como confirmado",
+    "stamp.shown": "mostrado a un médico",
+    "stamp.dated": "{word} el {date}",
+    "stamp.sourced": "{text}, {source}",
+    "stamp.source.form": "del informe de {lab}",
+    "stamp.source.form_unnamed": "de un informe",
+    "stamp.source.hand": "introducido a mano",
+    "stamp.source.demo": "de los datos de demostración",
+  },
+};
+
+export const STAMP_LANGS = Object.keys(STAMPS);
+// a date's format in each: "27 November", "27 листопада", "27 de noviembre"
+export const STAMP_LOCALES = { en: "en-GB", uk: "uk-UA", es: "es-ES" };
+
+/** A stamp's words in `lang` (one of STAMP_LANGS; anything else is English). */
+export function tStamp(lang, key, vars = {}) {
+  const table = STAMPS[lang] ?? STAMPS.en;
+  return fill(table[key] ?? STAMPS.en[key] ?? key, vars);
 }

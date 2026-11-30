@@ -72,32 +72,44 @@ export function defaultRangeText(range) {
     range.condition, range.source].filter(Boolean).join(" · ");
 }
 
-/** The review lines: status, how it came in, when it was staged and reviewed. */
-export function reviewLines({ review, pending }) {
-  const lines = [];
-  const statusKey = `obs.review.status.${review.status}`;
-  const word = t(statusKey);
-  lines.push(t("obs.review.status", { status: word === statusKey ? review.status : word }));
-  if (review.channel) {
-    const channelKey = `obs.review.channel.${review.channel}`;
-    const channel = t(channelKey);
-    lines.push(t("obs.review.channel", { channel: channel === channelKey ? review.channel : channel }));
+/** Where a value came from, as a stamp says it: a lab's form, by hand, the demo data; null if unknown. */
+export function sourceOf({ panel, document: doc, review }) {
+  if (panel || review.channel === "mcp") return { kind: "form", lab: panel?.facility ?? null };
+  if (review.channel === "manual") return { kind: "hand" };
+  if (review.channel === "seed") return { kind: "demo" };
+  return doc ? { kind: "form", lab: null } : null;
+}
+
+/**
+ * The stamps a value carries, oldest first, for the drawer's chain:
+ * - ◌ when the machine read it from a form (with the day it was read), or while it is not confirmed;
+ * - ● once it is confirmed: "by you" with the row's own approval day when the record has one,
+ *   else "stored as confirmed" with no date (a value stored approved had no separate review);
+ * - ◉ never yet: nothing in the record says a value was shown to a doctor, so none is drawn.
+ * The source goes on the first stamp. A pending value is never stamped as confirmed.
+ */
+export function stampChain(data) {
+  const { review, pending } = data;
+  const source = sourceOf(data);
+  const chain = [];
+  if (review.channel === "mcp" || pending) {
+    chain.push({ state: "read", by: review.channel === "mcp" ? "machine" : null, date: review.staged_at });
   }
-  if (review.staged_at) lines.push(t("obs.review.staged", { date: formatDate(review.staged_at) }));
-  if (pending) {
-    lines.push(t("obs.review.not_yet"));
-  } else if (review.approved_at) {
-    const by = review.reviewed_by === "human" ? t("obs.review.by_you") : review.reviewed_by;
-    lines.push(by
-      ? t("obs.review.reviewed", { date: formatDate(review.approved_at), by })
-      : t("obs.review.approved_on", { date: formatDate(review.approved_at) }));
-  } else if (review.source_reviewed_at) {
-    // not this row's own date: the source's last approval, which a later one moves
-    lines.push(t("obs.review.source_reviewed", { date: formatDate(review.source_reviewed_at) }));
-  } else {
-    lines.push(t("obs.review.no_review"));
+  if (!pending) {
+    const you = review.reviewed_by === "human";
+    chain.push({ state: "approved", by: you ? "you" : null, date: you ? review.approved_at : null });
   }
-  return lines;
+  chain[0].source = source;
+  return chain;
+}
+
+/**
+ * What the chain leaves out, said plainly: the source's last approval when the row has no date of its
+ * own (a later approval of the same source moves it, so it is never put on this row's stamp).
+ */
+export function chainNote({ review, pending }) {
+  if (pending || review.approved_at || !review.source_reviewed_at) return "";
+  return t("obs.review.source_reviewed", { date: formatDate(review.source_reviewed_at) });
 }
 
 /** The source document's line, or that none is stored. */
