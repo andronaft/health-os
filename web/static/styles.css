@@ -893,7 +893,7 @@ th[aria-sort] {
 .overview {
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
+  gap: var(--space-5);
 }
 
 .overview h3 {
@@ -943,10 +943,17 @@ details > summary:hover {
   padding-inline-start: var(--space-4);
 }
 
-.overview-top {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr));
-  gap: var(--space-4);
+/* "Today" (DESIGN.md, PR 2): lines, not tables; the pencil mark in ink, not faded */
+.today-lines li + li {
+  margin-top: var(--space-1);
+}
+
+.today-mark {
+  color: var(--fg);
+}
+
+.overview p.today-receipt {
+  max-width: none;
 }
 
 /* a sentence, not a big number: it must read as what it is, N of M of what was entered */
@@ -1152,24 +1159,6 @@ details > summary:hover {
   margin-inline-end: var(--space-1);
 }
 
-/* the table's sparkline: SVG, coloured from the tokens */
-.spark {
-  display: block;
-  overflow: visible;
-}
-
-.spark polyline {
-  fill: none;
-  stroke: var(--chart-1);
-  stroke-width: 1.5;
-  stroke-linejoin: round;
-  stroke-linecap: round;
-}
-
-.spark circle {
-  fill: var(--chart-1);
-}
-
 .labs-chart {
   width: 100%;
   height: 22rem;
@@ -1227,7 +1216,7 @@ details > summary:hover {
   margin-top: 0.35rem;
 }
 
-/* Panel matrix: the word and the icon say the status; the colour only repeats it */
+/* Panel matrix: its look is in the Labs block (design PR 3) */
 
 .matrix th[scope="row"] {
   text-align: start;
@@ -1236,38 +1225,6 @@ details > summary:hover {
 
 .matrix th[scope="row"] a {
   font-weight: 600;
-}
-
-.matrix-cell {
-  text-align: end;
-  white-space: nowrap;
-}
-
-.matrix-cell[data-status="low"] {
-  background: color-mix(in srgb, var(--low) 14%, var(--surface));
-  color: var(--low);
-  font-weight: 650;
-}
-
-.matrix-cell[data-status="high"] {
-  background: color-mix(in srgb, var(--high) 14%, var(--surface));
-  color: var(--high);
-  font-weight: 650;
-}
-
-.matrix-cell[data-status="critical"] {
-  background: var(--critical);
-  color: var(--on-critical);
-  font-weight: 700;
-}
-
-/* in range is not painted */
-.matrix-cell[data-status="normal"] {
-  background: var(--surface);
-}
-
-.matrix-empty {
-  background: color-mix(in srgb, var(--surface-2) 70%, transparent);
 }
 
 /* Loading: a page that takes a moment shows where its content will be (app.js adds it after
@@ -2035,8 +1992,13 @@ details > summary:hover {
   }
 }
 
-/* the range bar (#64): the range is a band with solid edges (an open side has none), the value a
-   mark. The words are in its label and the status pill beside it; the colour only repeats them. */
+/* ==== Labs: the form's ruler and the row of numbers (design PR 3) ==== begin
+   One block for the Labs pages' look; the range bar (#64) became the form's ruler here, and is used
+   by the overview and the value drawer too. Status by shape and word: ▲ above, ▼ below, ● in
+   range, ‼ critical, ◌ pending. Colour only for out of range, red only for critical, no green. */
+
+/* the form's ruler: a hairline track, the range a grey band edged at each printed limit, an open
+   side fading out (its limit is written beside the bar: "≤ 3"); the value a shape on it */
 .range-cell {
   display: inline-flex;
   align-items: center;
@@ -2061,90 +2023,204 @@ details > summary:hover {
 .range-bar-track {
   position: relative;
   display: block;
-  height: 0.75rem;
-  border-radius: 0.375rem;
-  background: color-mix(in srgb, var(--border) 60%, transparent);
+  height: 1rem;
 }
 
-/* the lab form's range: a grey band edged where the form puts its limits; only the mark on it may
-   have a colour, and only outside the band */
+.range-bar-track::before {
+  content: "";
+  position: absolute;
+  inset-inline: 0;
+  top: 50%;
+  border-top: 1px solid var(--control-border);
+}
+
 .range-bar-band {
   position: absolute;
-  top: 0;
-  bottom: 0;
+  top: 0.25rem;
+  bottom: 0.25rem;
   background: var(--band);
-  border-inline: 2px solid var(--control-border);
+  border-inline: 2px solid var(--fg);
 }
 
 .range-bar-band[data-open-low] {
   border-inline-start: 0;
+  background: linear-gradient(to right, transparent, var(--band) 60%);
 }
 
 .range-bar-band[data-open-high] {
   border-inline-end: 0;
+  background: linear-gradient(to left, transparent, var(--band) 60%);
 }
 
 .range-bar-mark {
   position: absolute;
   top: 50%;
-  width: 0.625rem;
-  height: 0.625rem;
-  margin-inline-start: -0.3125rem;
-  margin-top: -0.3125rem;
-  border-radius: 50%;
-  background: var(--fg);
-  border: 1.5px solid var(--surface);
+  transform: translate(-50%, -50%);
+  color: var(--fg);
+  font-size: 0.8125rem;
+  font-weight: 700;
+  line-height: 1;
+  /* a rim of paper, so the shape reads over the band's edge */
+  text-shadow: 0 0 2px var(--surface), 0 0 2px var(--surface);
 }
 
 .range-bar[data-position="below"] .range-bar-mark {
-  background: var(--low);
+  color: var(--low);
 }
 
 .range-bar[data-position="above"] .range-bar-mark {
-  background: var(--high);
+  color: var(--high);
 }
 
-/* where it sits can't be told (a limit inside the range): hollow, like anything not settled */
-.range-bar[data-position="unknown"] .range-bar-mark {
-  background: var(--surface);
-  border: 1.5px dashed var(--fg);
+.range-bar-mark[data-critical] {
+  color: var(--critical) !important;
 }
 
-/* not a fact yet: hollow and dashed, like a pending pill */
-.range-bar[data-pending] .range-bar-mark:not([data-clamped], [data-limit]) {
-  background: var(--surface);
-  border: 1.5px dashed var(--pending);
+/* not a fact yet: the pencil circle, grey */
+.range-bar[data-pending] .range-bar-mark {
+  color: var(--pending);
+  font-weight: 400;
 }
 
-/* off the bar, or only a limit: an arrow the way the value goes */
-.range-bar-mark[data-clamped],
-.range-bar-mark[data-limit] {
-  width: 0;
-  height: 0;
-  border-radius: 0;
-  background: none !important;
-  border-block: 0.375rem solid transparent;
-  border-inline: 0;
-  margin-top: -0.375rem;
+/* off the bar: the shape sits at the edge, inside the track */
+.range-bar-mark[data-clamped="high"] {
+  transform: translate(-100%, -50%);
 }
 
-.range-bar-mark[data-clamped="high"],
-.range-bar-mark[data-limit="above"] {
-  border-inline-start: 0.5rem solid var(--high);
-  margin-inline-start: -0.5rem;
+.range-bar-mark[data-clamped="low"] {
+  transform: translate(0, -50%);
 }
 
-.range-bar-mark[data-clamped="low"],
-.range-bar-mark[data-limit="below"] {
-  border-inline-end: 0.5rem solid var(--low);
-  margin-inline-start: 0;
+/* the status: a shape and a word. In range is grey with no pill; out of range is coloured, in bold */
+.lab-status {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.3em;
+  white-space: nowrap;
 }
 
-.range-bar[data-position="inside"] .range-bar-mark[data-limit],
-.range-bar[data-position="unknown"] .range-bar-mark[data-limit] {
-  border-inline-start-color: var(--fg);
-  border-inline-end-color: var(--fg);
+.lab-status-shape {
+  font-weight: 700;
 }
+
+.lab-status[data-status="normal"],
+.lab-status[data-status="unknown"] {
+  color: var(--muted);
+}
+
+.lab-status[data-status="low"] {
+  color: var(--low);
+  font-weight: 650;
+}
+
+.lab-status[data-status="high"] {
+  color: var(--high);
+  font-weight: 650;
+}
+
+/* critical: red, and a ring around ‼ — a shape of its own, not only a hue */
+.lab-status[data-status="critical"] {
+  color: var(--critical);
+  font-weight: 700;
+}
+
+.lab-status[data-status="critical"] .lab-status-shape,
+.matrix-cell[data-status="critical"] .lab-status-shape {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.35em;
+  height: 1.35em;
+  border: 1.5px solid currentColor;
+  border-radius: 50%;
+  font-size: 0.8em;
+}
+
+.lab-status[data-status="pending"] {
+  color: var(--pending);
+}
+
+/* the row of numbers: "06·24 2.9 3.1 ┊ 3.8 09·26" */
+.labs-row-line {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.45em;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.labs-row-date,
+.labs-row-unit {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.labs-row-n:is(strong) {
+  font-weight: 700;
+}
+
+.labs-row-gap {
+  color: var(--muted);
+}
+
+/* the matrix: ink on paper, out-of-range values coloured and bold with their shape, no fills */
+.matrix-cell {
+  text-align: end;
+  white-space: nowrap;
+}
+
+.matrix-cell .lab-status-shape {
+  display: inline-block;
+  min-width: 1em;
+  font-size: 0.8em;
+  text-align: center;
+}
+
+.matrix-cell[data-status="normal"] .lab-status-shape {
+  color: var(--muted);
+}
+
+.matrix-cell[data-status="low"] {
+  color: var(--low);
+  font-weight: 650;
+}
+
+.matrix-cell[data-status="high"] {
+  color: var(--high);
+  font-weight: 650;
+}
+
+.matrix-cell[data-status="critical"] {
+  color: var(--critical);
+  font-weight: 700;
+}
+
+.matrix-empty {
+  background: color-mix(in srgb, var(--surface-2) 50%, transparent);
+}
+
+/* a wide Labs table never clips: it scrolls inside its own frame, and the page column may shrink
+   below the table's width instead of pushing it past the screen */
+.labs > *,
+.labs-detail > *,
+.labs .data-table {
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* the phone bug "tables cut off": a screen reader's text in a cell (.visually-hidden, absolutely
+   positioned) took the page as its containing block, escaped the table's scrolling frame and
+   widened the whole page past the screen. Positioned, the frame contains it and only it scrolls */
+:is(.labs, .labs-detail) .table-scroll {
+  position: relative;
+}
+
+/* a long column heading ("Awaiting review") may take two lines rather than widen the table */
+:is(.labs, .labs-detail) thead th {
+  white-space: normal;
+  vertical-align: bottom;
+}
+
+/* ==== Labs: the form's ruler and the row of numbers (design PR 3) ==== end */
 
 /* a value that opens its drawer: reads as the value, with a dotted underline to say it does more */
 .value-link {
@@ -2298,16 +2374,131 @@ details > summary:hover {
   }
 }
 
-/* the review queue (#58): one section per staging, every row pending */
+/* ==== STAMPS (◌ ● ◉) AND THE PLAIN-LANGUAGE REVIEW PAGE — roadmap PR 5 and PR 6 ===============
+   One block, kept apart from the rest: other changes edit this file too.
+   A stamp is its word first, then its shape; colour never carries it. The word stays readable under
+   the privacy blur, its date and source (.stamp-detail) are blurred. */
+/* inline, so a long sentence wraps like text under its shape, not as two columns */
+.stamp {
+  font-family: system-ui, sans-serif;
+  font-size: max(1em, 0.875rem);
+  font-style: normal;
+  color: var(--fg);
+}
+
+.stamp-mark {
+  width: 1em;
+  height: 1em;
+  margin-inline-end: 0.375em;
+  vertical-align: -0.125em;
+}
+
+/* the pencil is graphite: grey, dotted, and still says its word */
+.stamp[data-stamp="read"] .stamp-mark {
+  color: var(--pending);
+}
+
+.stamp-word {
+  font-weight: 600;
+}
+
+/* the drawer's chain: oldest first, joined by a thin line */
+.stamp-chain {
+  margin: 0.25rem 0 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.stamp-chain li {
+  position: relative;
+  padding-block: 0.25rem;
+}
+
+.stamp-chain li + li::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: calc(0.5em - 0.5px);
+  bottom: calc(100% - 0.5rem);
+  height: 0.5rem;
+  border-inline-start: 1px solid var(--border);
+}
+
+body.privacy-blur :is(main .view, .obs-body) :is(.stamp-chain li, p.review-stamp, .stamp svg.stamp-mark) {
+  filter: none;
+}
+
+body.privacy-blur :is(main .view, .obs-body) .stamp .stamp-detail {
+  filter: blur(0.35rem);
+}
+
+/* the review page: one section per form, every number in plain type (the ◌ says it isn't a fact) */
 .review p {
   margin: 0 0 0.5rem;
 }
 
-.review-source {
-  margin-top: 1.5rem;
+.review-summary {
+  font-size: 1.125rem;
+  font-weight: 600;
 }
 
-.review-source code {
+.review-what {
+  max-width: 44rem;
+  padding-block: 0.25rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.review-what ol {
+  margin: 0;
+  padding-inline-start: 1.5rem;
+}
+
+.review-what li {
+  margin-block: 0.25rem;
+}
+
+.review-source {
+  margin-top: 2rem;
+}
+
+.review-source h3 {
+  margin: 1.25rem 0 0.25rem;
+  font-size: 1rem;
+}
+
+.review-step {
+  max-width: 44rem;
+}
+
+.review-say {
+  margin-block: 0.5rem 0.75rem;
+}
+
+.review-say-text {
+  margin: 0 0 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-inline-start: 2px solid var(--fg);
+  background: var(--surface);
+  font-size: 1rem;
+}
+
+/* every line is pending (for screen readers): drawn in plain type, without the hatching of other
+   pages' pending rows; the ◌ stamp above the table says it */
+.review tr[data-pending] td {
+  background: none;
+  color: var(--fg);
+  font-style: normal;
+}
+
+.review-copy-status {
+  color: var(--muted);
+}
+
+.review-tech {
+  margin-top: 1rem;
+  color: var(--muted);
+}
+
+.review-tech code {
   overflow-wrap: anywhere;
 }
 
@@ -2316,6 +2507,18 @@ details > summary:hover {
   padding-inline-start: 0.5rem;
   font-weight: 600;
 }
+
+/* under the blur: the page's own explanations stay readable; what names a form (lab, date) does not
+   (its heading is .private) */
+body.privacy-blur main .view :is(.review-what *, .review-step > h3, .review-step > p, .review-check, p.review-copy) {
+  filter: none;
+}
+
+body.privacy-blur main .view .review-say-text {
+  filter: blur(0.35rem);
+  user-select: none;
+}
+/* ==== end of STAMPS AND REVIEW ================================================================== */
 
 /* the doctor-visit report (#60): a sheet of paper on screen, one A4 page (two at most) in print */
 .report-controls {

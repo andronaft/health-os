@@ -5,11 +5,11 @@
 // anything.
 
 import { ApiError, api, explain } from "../api.js";
-import { el, errorState, formatValue, statusPill, statusWord } from "../components.js";
+import { el, errorState, formatValue, stamp, statusPill, statusWord } from "../components.js";
 import { LANG, t } from "../strings.js";
 import {
-  atText, canonicalRangeText, rangeStatusText, valueCellView, conversionText, defaultRangeText, documentText, panelText, printedText,
-  rangeText, reviewLines,
+  atText, canonicalRangeText, chainNote, conversionText, defaultRangeText, documentText, panelText, printedText,
+  rangeStatusText, rangeText, stampChain, valueCellView,
 } from "./observation-model.js";
 import { rangeBarElement } from "./range-bar.js";
 
@@ -68,9 +68,12 @@ const part = (title, ...children) =>
   el("section", { class: "obs-part" }, el("h3", {}, title), ...children);
 const line = (text, className) => (text ? el("p", { class: className ?? null }, text) : null);
 
+// a value not confirmed yet carries the pencil stamp, in its words, instead of italics and hatching
+const pencil = (data) => stamp({ state: "read", by: data.review?.channel === "mcp" ? "machine" : null });
+
 function statusLine(data) {
   if (data.pending) {
-    return el("p", {}, statusPill("pending"), " ",
+    return el("p", {}, pencil(data), " ",
       data.status && el("span", { class: "quiet" }, t("obs.status.from_form", { status: statusWord(data.status) })));
   }
   return el("p", {}, statusPill(data.status),
@@ -81,9 +84,9 @@ function otherValue(row) {
   return el("li", { "data-pending": row.pending },
     valueButton(row.id, el("span", {}, row.name), { label: t("obs.open_other", { name: row.name }) }),
     " ",
-    el("span", { class: row.pending ? "value-pending nowrap" : "nowrap" }, formatValue(row) || "—"),
+    el("span", { class: "nowrap" }, formatValue(row) || "—"),
     " ",
-    row.pending ? statusPill("pending") : statusPill(row.status),
+    row.pending ? stamp({ state: "read" }) : statusPill(row.status),
     rangeBarElement(row, { pending: row.pending }));
 }
 
@@ -93,12 +96,13 @@ function content(data) {
   return [
     el("p", { class: "obs-name" }, el("strong", {}, data.name), " · ", el("span", { class: "nowrap" }, atText(data))),
     data.pending && el("div", { class: "obs-pending", role: "note" },
-      statusPill("pending"), " ", t("obs.pending"), " ", el("a", { href: "#/review" }, t("overview.pending.queue"))),
+      t("obs.pending"), " ", el("a", { href: "#/review" }, t("obs.pending.queue"))),
     part(t("obs.form.title"),
       line(data.raw_name && t("obs.form.raw_name", { name: data.raw_name })),
-      el("p", { class: "obs-value" }, el("span", { class: data.pending ? "value-pending" : null }, printedText(data) || "—")),
+      el("p", { class: "obs-value" }, printedText(data) || "—"),
       statusLine(data),
-      rangeBarElement({ ...data.printed, ref_min: data.range.min, ref_max: data.range.max }, { wide: true, pending: data.pending })),
+      rangeBarElement({ ...data.printed, ref_min: data.range.min, ref_max: data.range.max, status: data.status },
+        { wide: true, pending: data.pending })),
     part(t("obs.stored.title"),
       line(conversionText(data)),
       data.unmapped && line(t("obs.unmapped"))),
@@ -109,12 +113,13 @@ function content(data) {
       data.range.defaults.length > 0 && el("div", {},
         el("p", {}, t("obs.range.defaults")),
         el("ul", { class: "plain" }, ...data.range.defaults.map((d) => el("li", {}, defaultRangeText(d)))))),
-    part(t("obs.review.title"),
-      ...reviewLines(data).map((text) => line(text))),
-    data.notes && part(t("obs.notes.title"), el("p", { class: "obs-notes" }, data.notes)),
-    part(t("obs.source.title"),
+    // who put it down, oldest first: ◌ read by the machine → ● confirmed (→ ◉ shown to a doctor)
+    part(t("obs.chain.title"),
+      el("ol", { class: "stamp-chain" }, ...stampChain(data).map((info) => el("li", {}, stamp(info)))),
+      line(chainNote(data), "quiet"),
       line(t("obs.doc.label", { doc: documentText(data.document) })),
       data.panel ? line(t("obs.panel.label", { panel: panelText(data.panel) })) : line(t("obs.panel.none"))),
+    data.notes && part(t("obs.notes.title"), el("p", { class: "obs-notes" }, data.notes)),
     data.panel && part(t("obs.others.title", { n: others.length }),
       others.length
         ? el("ul", { class: "obs-others" }, ...others.map(otherValue))

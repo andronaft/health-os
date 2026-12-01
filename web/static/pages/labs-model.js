@@ -1,7 +1,7 @@
 // What the Labs page says and draws, from what /api/v1/labs and /api/v1/labs/<code> send. Nothing
 // here touches the page, so it can be tested without a browser (tests/web_ui.test.mjs).
 
-import { chartRange, formatDate, formatRange, formatValue, statusWord } from "../components.js";
+import { formatDate, formatRange, formatValue, statusKey, statusWord } from "../components.js";
 import { t } from "../strings.js";
 
 const OUT = new Set(["low", "high", "critical"]);
@@ -38,25 +38,102 @@ export function filterMarkers(markers, { outOfRangeOnly = false, specimen = "" }
 export const historyText = ({ n, first_at: first, at }) =>
   (n > 1 ? t("labs.history", { n, date: formatDate(first) }) : t("labs.history_one", { date: formatDate(at) }));
 
-/**
- * The sparkline's points in a width × height box: x by date, y by value (up is higher). The
- * height spans at least 5% of the values (chartRange): HDL 1.5 → 1.3 is a slope, not a cliff.
- * A single value, or values that never change, sit on the middle line.
- */
-export function sparkPoints(points, width, height, pad = 3) {
-  if (!points.length) return [];
-  const times = points.map(({ at }) => Date.parse(at));
-  const values = points.map(({ value }) => value);
-  const [t0, t1] = [Math.min(...times), Math.max(...times)];
-  const [v0, v1] = chartRange(values);
-  const x = (time) => (t1 === t0 ? width / 2 : pad + ((time - t0) / (t1 - t0)) * (width - 2 * pad));
-  const y = (value) => (v1 === v0 ? height / 2 : pad + ((v1 - value) / (v1 - v0)) * (height - 2 * pad));
-  return points.map((point, i) => [round(x(times[i])), round(y(values[i]))]);
+// ---- the row of numbers (the table's history column) -------------------------------------------
+// Numbers, not a sparkline: a line through 1–6 points suggests a shape the data can't carry, while
+// the numbers can be checked against the forms and read in black and white (docs: design direction,
+// "a row of numbers instead of a sparkline").
+
+export const GAP_MONTHS = 9; // a longer pause between two values is marked ┊
+export const ROW_POINTS = 6; // as many values as web/labs.py ROW_POINTS sends
+
+/** "06·24": month and year, for the row's edges. */
+export function monthYear(iso) {
+  const day = formatDate(iso);
+  return day ? `${day.slice(5, 7)}·${day.slice(2, 4)}` : "";
 }
 
-const round = (n) => Math.round(n * 10) / 10;
+/**
+ * True when `later` is more than `months` calendar months after `earlier`. A day the target month
+ * doesn't have is its last day: 31 May + 9 months is 29 February, not 2 March.
+ */
+export function farApart(earlier, later, months = GAP_MONTHS) {
+  const [y, m, d] = formatDate(earlier).split("-").map(Number);
+  const lastDay = new Date(Date.UTC(y, m - 1 + months + 1, 0)).getUTCDate();
+  const limit = Date.UTC(y, m - 1 + months, Math.min(d, lastDay));
+  const [y2, m2, d2] = formatDate(later).split("-").map(Number);
+  return Date.UTC(y2, m2 - 1, d2) > limit;
+}
 
-export const sparkLabel = (marker) => t("labs.spark", { name: marker.name, n: marker.spark.length });
+/**
+ * A number of the row, with its comparator ("<5" is not 5). As stored when it has at most 2
+ * decimals, as forms print them ("3.8", "145.35", "12345": a whole number is never rounded);
+ * a longer fraction comes from a unit conversion and is cut to 3 significant digits, never
+ * fewer than its whole part (4.9959 → "5", 0.012345 → "0.0123", 123.456 → "123").
+ */
+export function rowNumber({ value, comparator }) {
+  const decimals = (String(value).split(".")[1] ?? "").length;
+  let shown = String(value);
+  if (decimals > 2) {
+    const whole = Math.abs(Math.trunc(value));
+    shown = whole >= 100 ? String(Math.round(value)) : String(Number(value.toPrecision(3)));
+  }
+  return `${comparator ?? ""}${shown}`;
+}
+
+/**
+ * The row of a marker's latest approved values, oldest first:
+ *   { from: "06·24", to: "09·26", items: [{ text, at, gap, last }], more, unit, label }
+ * `gap` marks a value more than GAP_MONTHS after the one before it; `last` the marker's latest
+ * value (the one the status is about), only if it is in the row: a latest result in words or in a
+ * unit with no conversion has no number here, and then `latestApart` is true and no number is
+ * bold. `more` is true when there are older numbers than the row shows (it then starts with "…");
+ * `unit` is set only when the row is not in the latest value's unit.
+ * null when there is nothing to show.
+ */
+export function numberRow(marker) {
+  const points = marker.history ?? [];
+  if (!points.length) return null;
+  const latestApart = points.at(-1).id !== marker.id;
+  const items = points.map((p, i) => ({
+    text: rowNumber(p),
+    at: p.at,
+    gap: i > 0 && farApart(points[i - 1].at, p.at),
+    last: !latestApart && i === points.length - 1,
+  }));
+  const unit = marker.history_unit ?? null;
+  const values = items.map((item) =>
+    `${item.gap ? `${t("labs.row.gap", { months: GAP_MONTHS })}, ` : ""}${item.text} (${formatDate(item.at)})`);
+  const more = (marker.history_total ?? items.length) > items.length;
+  const label = [
+    t(unit ? "labs.row.label_unit" : "labs.row.label",
+      { name: marker.name, n: items.length, unit: unit ?? "", values: values.join("; ") }),
+    more && t("labs.row.more", { n: marker.history_total }),
+    latestApart && t("labs.row.latest_apart", { date: formatDate(marker.at) }),
+  ].filter(Boolean).join(". ");
+  return {
+    from: monthYear(points[0].at),
+    to: points.length > 1 ? monthYear(points.at(-1).at) : "",
+    items,
+    more,
+    latestApart,
+    unit,
+    label,
+  };
+}
+
+// ---- status by shape -------------------------------------------------------------------------
+// ▲ above · ▼ below · ● in range · ‼ critical, always with the word; colour only repeats an
+// out-of-range status, and red is the critical one's alone. In range is grey and has no pill, but
+// is not silent either: "● in range" is not "no range".
+
+const SHAPES = { low: "▼", normal: "●", high: "▲", critical: "‼", pending: "◌", unknown: "" };
+
+/** The status's shape and word: { key, shape, word }. A value with no range says "no range". */
+export function statusMark(status, row = {}) {
+  const key = statusKey(status);
+  const noRange = key === "unknown" && !formatRange(row) && row.ref_min !== undefined;
+  return { key, shape: SHAPES[key], word: noRange ? t("labs.status.no_range") : statusWord(key) };
+}
 
 /** A matrix cell: the value without its unit (the marker's page has it), or "" for no value. */
 export const cellText = (cell) => (cell ? formatValue({ ...cell, unit: null }) : "");
@@ -125,20 +202,65 @@ export function chartLabel(data) {
 }
 
 const HOLLOW = (color) => ({ color: "transparent", borderColor: color, borderWidth: 2 });
-const BAND_WIDTH = 14; // px: a range belongs to its own point, not to the time between points
+const MIN_LINE = 3; // fewer values are dots: a line through two points draws a trend that isn't one
+
+// a point's shape says its status, as everywhere: ▲ high, ▼ low, ● in range; critical is a
+// diamond with "‼" over it. A status with no word for it (no range on the form) is hollow.
+const LOW_SYMBOL = "path://M0,0 L10,0 L5,9 Z";
+const SYMBOLS = { high: "triangle", low: LOW_SYMBOL, normal: "circle", critical: "diamond" };
+
+/** The ECharts symbol and colour of an approved point, from its status. */
+export function pointSymbol(status, colors = {}) {
+  const key = statusKey(status);
+  if (!SYMBOLS[key]) return { symbol: "circle", itemStyle: HOLLOW(colors.ink) };
+  const color = { high: colors.high, low: colors.low, critical: colors.critical }[key] ?? colors.ink;
+  return {
+    symbol: SYMBOLS[key],
+    symbolSize: key === "normal" ? 8 : 12,
+    itemStyle: { color },
+    ...(key === "critical" && { label: { show: true, position: "top", formatter: "‼", color, fontWeight: 700 } }),
+  };
+}
 
 /**
- * The marker's chart: approved values as a line, each over the range printed on its own form (a
- * short band, not one band for all: ranges differ between labs); pending values as hollow dots
- * labelled "unverified", not joined to the line; optionally the personal baseline. Values are in
- * the marker's canonical unit; the tooltip gives the form's value and unit.
+ * The form's ruler over time: each form's range holds from its value until the next value with a
+ * range (the last one to the chart's edge), so a change of lab is a step, not a bar that looks like
+ * data. [x, low, high, nextX, label]; an open side (no limit) is NaN.
+ */
+export function rangeSteps(points) {
+  const banded = points.filter((p) => p.value !== null && p.range && !p.range.unconverted);
+  return banded.map((p, i) => {
+    const next = banded[i + 1];
+    const label = formatRange({ ref_min: p.range.min, ref_max: p.range.max });
+    const before = banded[i - 1];
+    const same = before && before.range.min === p.range.min && before.range.max === p.range.max;
+    return [Date.parse(p.at), p.range.min ?? NaN, p.range.max ?? NaN,
+      next ? Date.parse(next.at) : NaN, same ? "" : label];
+  });
+}
+
+/** A fill fading out toward an open side: the band has no limit there, so no edge either. */
+const fade = (color, towardTop) => ({
+  type: "linear", x: 0, y: 0, x2: 0, y2: 1,
+  colorStops: towardTop
+    ? [{ offset: 0, color: "transparent" }, { offset: 1, color }]
+    : [{ offset: 0, color }, { offset: 1, color: "transparent" }],
+});
+
+/**
+ * The marker's chart: approved values in ink, each point shaped by its status (colour only when it
+ * is out of range); under them the form's ruler, a grey step band with an edge at each printed
+ * limit and a fading open side labelled with its limit ("≤ 3"); pending values as hollow dots
+ * labelled "unverified", not joined to the line; optionally the personal baseline. Fewer than 3
+ * values are dots, not a line. Values are in the marker's canonical unit; the tooltip gives the
+ * form's value and unit.
  *
- * colors: { band, baseline, pending } — canvas colours from the theme's tokens.
+ * colors: { ink, band, edge, low, high, critical, baseline, pending, muted } — from the theme.
  */
 export function detailOption(data, { baseline = false, colors = {} } = {}) {
   const approved = data.points.filter((p) => p.value !== null);
   const pending = data.pending.filter((p) => p.value !== null);
-  const bands = approved.filter((p) => p.range && !p.range.unconverted);
+  const steps = rangeSteps(approved);
   const item = (p) => ({ value: [Date.parse(p.at), p.value], point: p });
   const base = data.baseline;
   const showBaseline = baseline && base.mean !== null && base.mean !== undefined;
@@ -148,10 +270,11 @@ export function detailOption(data, { baseline = false, colors = {} } = {}) {
       type: "line",
       z: 3,
       name: t("labs.chart.values"),
+      color: colors.ink,
       symbol: "circle",
       symbolSize: 8,
-      lineStyle: { width: 2 },
-      data: approved.map(item),
+      lineStyle: { width: approved.length < MIN_LINE ? 0 : 2, color: colors.ink },
+      data: approved.map((p) => ({ ...item(p), ...pointSymbol(p.status, colors) })),
       ...(showBaseline && {
         markArea: {
           silent: true,
@@ -174,32 +297,43 @@ export function detailOption(data, { baseline = false, colors = {} } = {}) {
       silent: true,
       tooltip: { show: false },
       clip: true,
-      encode: { x: 0, y: [1, 2] },
-      data: bands.map((p) => [Date.parse(p.at), p.range.min ?? NaN, p.range.max ?? NaN]),
+      encode: { x: [0, 3], y: [1, 2] },
+      data: steps,
       renderItem(params, api) {
-        const [x, low, high] = [api.value(0), api.value(1), api.value(2)];
+        const [x, low, high, nextX] = [api.value(0), api.value(1), api.value(2), api.value(3)];
+        const label = steps[params.dataIndex][4];
         const sys = params.coordSys;
+        const left = api.coord([x, Number.isFinite(low) ? low : high])[0];
+        const right = Number.isFinite(nextX) ? api.coord([nextX, Number.isFinite(low) ? low : high])[0] : sys.x + sys.width;
         const top = Number.isFinite(high) ? api.coord([x, high])[1] : sys.y;
         const bottom = Number.isFinite(low) ? api.coord([x, low])[1] : sys.y + sys.height;
-        const [cx] = api.coord([x, Number.isFinite(low) ? low : high]);
-        const left = cx - BAND_WIDTH / 2;
-        // a faint fill alone is under 3:1 against the background: the range's own limits get a
-        // solid edge, an open side (no limit) none
+        const fill = !Number.isFinite(high) ? fade(colors.band, true)
+          : !Number.isFinite(low) ? fade(colors.band, false) : colors.band;
+        // a faint fill alone is under 3:1 against the background: the printed limits get a solid
+        // edge, an open side none
         const edge = (y) => ({
           type: "line",
-          shape: { x1: left, y1: y, x2: left + BAND_WIDTH, y2: y },
-          style: { stroke: colors.band, lineWidth: 1.5 },
+          shape: { x1: left, y1: y, x2: right, y2: y },
+          style: { stroke: colors.edge, lineWidth: 1.5 },
         });
+        // the label sits inside the band, under its upper limit (or over its lower one when the
+        // top is open), so a limit at the chart's edge doesn't push it out of the picture
+        const labelY = Number.isFinite(high) ? top + 4 : bottom - 4;
         return {
           type: "group",
           children: [
-            {
-              type: "rect",
-              shape: { x: left, y: top, width: BAND_WIDTH, height: bottom - top },
-              style: { fill: colors.band, opacity: 0.18 },
-            },
+            { type: "rect", shape: { x: left, y: top, width: Math.max(0, right - left), height: bottom - top }, style: { fill, opacity: 0.6 } },
             Number.isFinite(high) && edge(top),
             Number.isFinite(low) && edge(bottom),
+            label && {
+              type: "text",
+              x: left + 4,
+              y: labelY,
+              style: {
+                text: label, fill: colors.muted, fontSize: 11,
+                verticalAlign: Number.isFinite(high) ? "top" : "bottom",
+              },
+            },
           ].filter(Boolean),
         };
       },
