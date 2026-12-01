@@ -46,6 +46,46 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   readings only), against the 135/85 threshold. The home page now shows the Vitals page's own
   figure: the newest diary from `web/vitals.py` (`latest_diary`), with its dates and the
   threshold, and no figure at all for a diary that did not follow the protocol.
+- Labs pages: the form's ruler and a row of numbers. The marker table's sparkline is replaced by
+  the latest approved values as numbers, oldest first, with the month and year of the first and
+  the last at the edges, the latest in bold and ┊ before a value that came more than 9 months
+  after the one before ("06·24 2.9 3.1 3.3 3.5 ┊ 3.8 10·26"); a "…" when there are older values,
+  and the row's unit when the latest form printed another. Status is a shape and a word — ▲ high,
+  ▼ low, ● in range in grey with no pill, ‼ critical in a ring, ◌ pending, "no range" when the form
+  had none — with colour only out of range and red only for critical. The range bar is now the
+  form's ruler (also in the overview and the value drawer): a hairline with the range as a grey
+  band edged at each printed limit, an open side fading out, the value as ▲▼●‼◌ on it. On a
+  marker's chart the range is a grey band that steps where the next form's range differs, an open
+  side fades and is labelled with its limit; points are ink, shaped by status, coloured only out of
+  range; fewer than 3 values are not joined by a line; the chart repaints on a theme switch. The
+  panel matrix runs oldest to newest, left to right, with no coloured cell fills. The "Values"
+  column is folded into the row of numbers (`/api/v1/labs` sends `history` and `history_unit`
+  instead of `spark`).
+
+### Fixed
+- Labs tables on a phone: a screen-reader text inside a cell escaped the table's scrolling frame
+  and widened the whole page past the screen; the frame now contains it, so only the table
+  scrolls sideways (the marker column stays in view). With the demo record the marker table
+  now fits a 1440 px window without scrolling (column headings may wrap).
+- Browser UI: three stamps say who put a value down — ◌ "read by the machine" (or "not confirmed
+  yet" for one entered by hand), ● "confirmed by you" (or "stored as confirmed" when no review is on
+  record, never dated then), ◉ "shown to a doctor". Each is an SVG shape hidden from screen readers
+  plus words read as one sentence, e.g. "confirmed by you on 27 November, from the Demo Lab form",
+  in English, Ukrainian and Spanish (`stamp()` in `components.js`). The value drawer's "Review" and
+  "Source" parts are now one chain of stamps, oldest first; a value awaiting review carries ◌
+  instead of italics and a dashed underline. The privacy blur keeps a stamp's word readable and
+  blurs its date and source. ◉ is drawn nowhere yet: nothing in the record says a value was shown
+  to a doctor.
+- Browser UI: the review queue in plain words, for someone who has never seen health-os. It says
+  what the page is, names each waiting form by its lab and date with its ◌ stamp, says where the
+  original is (this page cannot show it), asks to check the number, the unit and the date of every
+  line (each in its own column, numbers in plain type), and gives the sentence to send the
+  assistant once every line matches, with a Copy button. The sentence names the staging by its id
+  and the date the assistant's list shows, so two forms of one day can't be mixed up. What to do
+  when the machine did not recognize a test is said too, and so is what can't be done yet: nothing
+  corrects or removes a waiting value, so a line that doesn't match stays unconfirmed. The page
+  stays read-only. The channel and MCP tool names moved under "Technical details". Dates on the
+  stamps are the browser's day: the database sends times in UTC.
 
 ### Added
 - Emergency packet (#74): `core/emergency.py` builds, from approved data only and with no model,
