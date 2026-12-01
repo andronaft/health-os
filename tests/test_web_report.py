@@ -143,6 +143,47 @@ def test_a_new_result_says_where_it_came_from(conn, user_id, get):
     assert result["source"]["channel"] == "mcp"
 
 
+def test_two_forms_of_one_day_never_swap_their_labs(conn, user_id, get):
+    """Two labs measured LDL on the same day (values entered per day sit at the same midnight):
+    the value printed carries its own lab, never the other form's."""
+    day = _today(conn) - timedelta(days=5)
+    for facility, value in (("Lab A", 3.4), ("Lab B", 4.1)):
+        staged = stage_panel(conn, user_id, day, [{"raw_name": "LDL", "value": value,
+                                                   "unit": "mmol/L", "ref_min": 0, "ref_max": 3.0}],
+                             facility=facility)
+        approve_staged(conn, user_id, staged["source_id"])
+    lab_of = dict(conn.execute(text(
+        """SELECT value_numeric::float, facility FROM v_observations
+           WHERE user_id=:u AND type_code='ldl'"""), {"u": user_id}).all())
+    data = get(f"?since={(day - timedelta(days=30)).isoformat()}")
+    (row,) = [r for r in data["out_of_range"]["rows"] if r["code"] == "ldl"]
+    assert row["source"]["facility"] == lab_of[row["value"]]
+    (result,) = [r for r in data["changes"]["results"] if r["code"] == "ldl"]
+    assert result["source"]["facility"] == lab_of[result["value"]]
+
+
+def test_the_unconfirmed_days_are_the_databases_days_not_utcs(conn, user_id, get):
+    """A form dated 15 Sep sits at that midnight in the database's zone: east of UTC that is the
+    14th in UTC, and the sheet still says the 15th."""
+    conn.execute(text("SET LOCAL TimeZone = 'Europe/Kyiv'"))
+    day = _today(conn) - timedelta(days=3)
+    stage_panel(conn, user_id, day, [{"raw_name": "LDL", "value": 3.4, "unit": "mmol/L"}])
+    assert get()["pending_days"]["days"] == [day.isoformat()]
+
+
+def test_a_reason_naming_a_diagnosis_in_question_keeps_its_status(conn, user_id, get):
+    today = _today(conn)
+    add_diagnosis(conn, user_id, "Hypertension", icd10_code="I10", diagnosed_at=today,
+                  verification_status="suspected")
+    add_medication(conn, user_id, "Made-up tablet", start_date=today,
+                   prescribed_for="  hypertension ")
+    (med,) = get("?lang=es")["medications"]
+    assert med["prescribed_for_label"] == {"text": "Hipertensión esencial (primaria)",
+                                           "translated": True}
+    assert med["prescribed_for_status"] == {"clinical_status": "active",
+                                            "verification_status": "suspected"}
+
+
 def test_the_sheet_names_the_days_of_values_still_unconfirmed(conn, get):
     load_demo(conn, today=date.today())
     data = get()
@@ -170,7 +211,10 @@ def test_terms_are_translated_only_when_the_dictionary_knows_them():
     assert report_terms.medication("Парацетамол", "es") == {"text": "Paracetamol", "translated": True}
     assert report_terms.allergen("Penicillin", "es")["text"] == "Penicilina"
     assert report_terms.reaction("hives", "es")["text"] == "urticaria"
-    assert report_terms.diagnosis("Whatever was typed", "j30.1", "uk")["text"].startswith("Алергічний")
+    assert report_terms.diagnosis("Hay  FEVER", "j30.1", "uk")["text"].startswith("Алергічний")
+    # a code whose title says something else than the name entered: the user's words, not the code's
+    assert report_terms.diagnosis("Migraine", "I10", "es") == {"text": "Migraine", "translated": False}
+    assert report_terms.key("Tension’type   Headache ") == report_terms.key("tension'type headache")
     # unknown: as entered, never a guess; nothing: nothing
     assert report_terms.medication("Made-up tablet", "es") == {"text": "Made-up tablet",
                                                               "translated": False}

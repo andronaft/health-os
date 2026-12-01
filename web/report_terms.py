@@ -6,7 +6,8 @@ sheet is printed in the doctor's language. A term is put into the sheet's langua
 dictionary knows it for certain:
 - a diagnosis by its ICD-10 code: the code's title (English as in the WHO's ICD-10, Spanish as in
   Spain's CIE-10-ES, Ukrainian as in the МКХ-10), so the doctor reads the classification's words,
-  and the code is printed next to it;
+  and the code is printed next to it; only when the name entered agrees with the code (one of its
+  titles or common names), so a mistyped code never replaces the user's words;
 - a medication by its active substance (INN), whatever language it was typed in;
 - an allergen and a reaction by a short list of common ones.
 
@@ -37,6 +38,29 @@ DIAGNOSES: dict[str, dict[str, str]] = {
     "J30.1": {"en": "Allergic rhinitis due to pollen",
               "uk": "Алергічний риніт, спричинений пилком рослин",
               "es": "Rinitis alérgica debida a polen"},
+}
+
+# the common names a diagnosis is entered under, besides its titles above, in any language: the
+# title is printed only when the name entered is one of these (a typo in the code never swaps the
+# diagnosis)
+DIAGNOSIS_NAMES: dict[str, tuple[str, ...]] = {
+    "E78.0": ("hypercholesterolemia", "hypercholesterolaemia", "pure hypercholesterolemia",
+              "гіперхолестеринемія", "hipercolesterolemia"),
+    "E78.5": ("hyperlipidemia", "hyperlipidaemia", "гіперліпідемія", "hiperlipidemia"),
+    "E03.9": ("hypothyroidism", "гіпотиреоз", "hipotiroidismo"),
+    "E55.9": ("vitamin d deficiency", "дефіцит вітаміну d", "недостатність вітаміну d",
+              "deficiencia de vitamina d", "déficit de vitamina d"),
+    "D50.9": ("iron deficiency anemia", "iron deficiency anaemia", "iron-deficiency anaemia",
+              "iron-deficiency anemia", "залізодефіцитна анемія", "anemia ferropénica",
+              "anemia por deficiencia de hierro"),
+    "G44.2": ("tension-type headache", "tension headache", "головний біль напруги",
+              "головний біль напруженого типу", "cefalea tensional"),
+    "I10": ("hypertension", "essential hypertension", "primary hypertension",
+            "arterial hypertension", "гіпертензія", "гіпертонія", "артеріальна гіпертензія",
+            "есенціальна гіпертензія", "hipertensión", "hipertensión arterial",
+            "hipertensión esencial"),
+    "J30.1": ("allergic rhinitis due to pollen", "pollen allergy", "hay fever", "pollinosis",
+              "поліноз", "алергічний риніт на пилок", "polinosis"),
 }
 
 # an active substance: its name in each language, and the spellings it may be typed in
@@ -127,19 +151,23 @@ REACTIONS: list[tuple[dict[str, str], tuple[str, ...]]] = [
 ]
 
 
-def _key(text: str) -> str:
-    return re.sub(r"\s+", " ", text.replace("’", "'")).strip().casefold()
+def key(text: str | None) -> str:
+    """How two spellings of one entry are matched: case, spacing and ’ do not count."""
+    return re.sub(r"\s+", " ", (text or "").replace("’", "'")).strip().casefold()
 
 
 def _index(entries) -> dict[str, dict[str, str]]:
     out: dict[str, dict[str, str]] = {}
     for names, spellings in entries:
         for spelling in spellings:
-            out[_key(spelling)] = names
+            out[key(spelling)] = names
     return out
 
 
 _MEDICATIONS = _index(MEDICATIONS)
+# every name a code's diagnosis may be entered under: its titles, and those common names
+_DIAGNOSIS_NAMES = {code: {key(t) for t in titles.values()} | {key(n) for n in DIAGNOSIS_NAMES.get(code, ())}
+                    for code, titles in DIAGNOSES.items()}
 _ALLERGENS = _index(ALLERGENS)
 _REACTIONS = _index(REACTIONS)
 
@@ -151,7 +179,7 @@ def as_entered(text: str | None) -> dict | None:
 def _lookup(index: dict, text: str | None, lang: str) -> dict | None:
     if not text:
         return None
-    names = index.get(_key(text))
+    names = index.get(key(text))
     return {"text": names[lang], "translated": True} if names else as_entered(text)
 
 
@@ -168,8 +196,11 @@ def reaction(text: str | None, lang: str) -> dict | None:
 
 
 def diagnosis(name: str | None, icd10: str | None, lang: str) -> dict | None:
-    """By the ICD-10 code; without a known code, the name as entered."""
-    titles = DIAGNOSES.get((icd10 or "").strip().upper())
-    if titles:
+    """By the ICD-10 code, but only when the name entered says the same thing (one of the code's
+    titles or common names): a mistyped code never puts another diagnosis in place of the user's
+    words. Otherwise the name as entered; the code is printed beside it either way."""
+    code = (icd10 or "").strip().upper()
+    titles = DIAGNOSES.get(code)
+    if titles and (not name or key(name) in _DIAGNOSIS_NAMES[code]):
         return {"text": titles[lang], "translated": True}
     return as_entered(name)

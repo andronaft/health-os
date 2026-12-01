@@ -106,14 +106,14 @@ def _new_results(conn, uid, since: date, names: dict) -> list[dict]:
                     FROM v_observations
                     WHERE user_id=:u AND category='lab'
                       AND (effective_at AT TIME ZONE 'UTC')::date >= :s
-                    ORDER BY type_code, effective_at DESC),
+                    ORDER BY type_code, effective_at DESC, id),
                 before AS (
                     SELECT DISTINCT ON (type_code) *
                     FROM v_observations
                     WHERE user_id=:u AND category='lab'
                       AND (effective_at AT TIME ZONE 'UTC')::date < :s
-                    ORDER BY type_code, effective_at DESC)
-                SELECT a.type_code, a.n,
+                    ORDER BY type_code, effective_at DESC, id)
+                SELECT a.id, a.type_code, a.n,
                        a.effective_at, a.value_numeric, a.comparator, a.value_text, a.unit,
                        a.value_canonical, a.ref_min, a.ref_max, a.status,
                        b.effective_at AS b_effective_at, b.value_numeric AS b_value_numeric,
@@ -132,7 +132,8 @@ def _new_results(conn, uid, since: date, names: dict) -> list[dict]:
         if before is not None:
             change = rcv.compare(code, _comparable({k[2:]: r[k] for k in r.keys()
                                                      if k.startswith("b_")}), _comparable(r))
-        out.append({"code": code, "name": names.get(code, code), "n": r["n"], **_value(r),
+        out.append({"id": r["id"], "code": code, "name": names.get(code, code), "n": r["n"],
+                    **_value(r),
                     "before": before, "moved": _moved(before and before["status"], r["status"]),
                     "change": change})
     # what crossed its range first, then out of range, then by name
@@ -140,20 +141,21 @@ def _new_results(conn, uid, since: date, names: dict) -> list[dict]:
                                       x["name"].lower()))
 
 
-def _key(text: str | None) -> str:
-    return (text or "").strip().casefold()
-
-
 def _medication(r, lang: str = "en", reasons: dict | None = None) -> dict:
     """`reasons`: the diagnoses on record by name; a "for: …" naming one of them is printed with
     that diagnosis' label."""
     reason = r["prescribed_for"]
+    matched = (reasons or {}).get(terms.key(reason)) if reason else None
     return {"name": r["medication_name"], "label": terms.medication(r["medication_name"], lang),
             "product_type": r["product_type"],
             "dose_amount": _number(r["dose_amount"]), "dose_unit": r["dose_unit"],
             "times_per_day": _number(r["times_per_day"]), "start_date": r["start_date"],
             "end_date": r.get("end_date"), "prescribed_for": reason,
-            "prescribed_for_label": (reasons or {}).get(_key(reason)) or terms.as_entered(reason)}
+            "prescribed_for_label": matched["label"] if matched else terms.as_entered(reason),
+            # the diagnosis it names keeps its status: "in question" or "past" stays said
+            "prescribed_for_status": {"clinical_status": matched["clinical_status"],
+                                      "verification_status": matched["verification_status"]}
+            if matched else None}
 
 
 def _medication_changes(conn, uid, since: date, lang: str = "en",
@@ -185,28 +187,28 @@ def _diagnosis(r, lang: str = "en") -> dict:
             "verification_status": r["verification_status"], "at": r["diagnosed_at"]}
 
 
-def _sources(conn, uid) -> dict[str, dict]:
-    """Where the latest approved value of each lab marker came from: the lab, the form's date, the
-    document, and the channel it came in by. Keyed by type_code, with the value's time so a caller
-    attaches it only to that same value."""
+def _sources(conn, uid, ids: list) -> dict:
+    """Where each of these approved lab values came from: the lab, the form's date, the document,
+    and the channel it came in by. Keyed by the observation's id, so two forms of the same day (or
+    a second import) never lend one value the other's lab."""
+    if not ids:
+        return {}
     rows = conn.execute(
-        text("""SELECT DISTINCT ON (v.type_code) v.type_code, v.effective_at, v.facility,
-                       p.panel_date, d.title AS document, s.channel
+        text("""SELECT v.id, v.facility, p.panel_date, d.title AS document, s.channel
                 FROM v_observations v
                 JOIN observations o ON o.id = v.id
                 JOIN ingestion_sources s ON s.id = o.source_id
                 LEFT JOIN panels p ON p.id = v.panel_id AND p.user_id = v.user_id
                 LEFT JOIN documents d ON d.id = COALESCE(p.document_id, s.document_id)
                                      AND d.user_id = v.user_id AND d.deleted_at IS NULL
-                WHERE v.user_id=:u AND v.category='lab'
-                ORDER BY v.type_code, v.effective_at DESC, v.id"""),
-        {"u": uid}).mappings().all()
-    return {r["type_code"]: dict(r) for r in rows}
+                WHERE v.user_id=:u AND v.id = ANY(:ids)"""),
+        {"u": uid, "ids": list(ids)}).mappings().all()
+    return {r["id"]: dict(r) for r in rows}
 
 
-def _source(sources: dict, code: str, at) -> dict | None:
-    s = sources.get(code)
-    if s is None or s["effective_at"] != at:
+def _source(sources: dict, obs_id) -> dict | None:
+    s = sources.get(obs_id)
+    if s is None:
         return None
     return {"facility": s["facility"], "date": s["panel_date"], "document": s["document"],
             "channel": s["channel"]}
@@ -215,12 +217,15 @@ def _source(sources: dict, code: str, at) -> dict | None:
 def _pending_days(conn, uid) -> dict:
     """The newest days that have values still waiting for the user's review (◌): not on the sheet,
     and the sheet says so with these dates; `more` when older days have some too."""
+    # the day in the zone the database writes days in, as web.vitals reads it: a form dated
+    # 15 Sep, stored at that midnight, stays 15 Sep
+    zone = vitals._db_zone(conn).key
     days = [r[0] for r in conn.execute(
-        text("""SELECT DISTINCT (effective_at AT TIME ZONE 'UTC')::date AS day
+        text("""SELECT DISTINCT (effective_at AT TIME ZONE :z)::date AS day
                 FROM observations
                 WHERE user_id=:u AND review_status='pending' AND deleted_at IS NULL
                 ORDER BY day DESC LIMIT :n"""),
-        {"u": uid, "n": PENDING_DAYS + 1}).all()]
+        {"u": uid, "z": zone, "n": PENDING_DAYS + 1}).all()]
     return {"days": days[:PENDING_DAYS], "more": len(days) > PENDING_DAYS}
 
 
@@ -295,9 +300,12 @@ def report(conn, lang: str = "en", since: date | None = None, tz: tzinfo | None 
     known = [d for d in diagnoses["rows"] if d["verification_status"] != "refuted"]
     s = window["date"]
     # a medication's "for: …" that names a diagnosis on record reads as that diagnosis
-    reasons = {_key(d["diagnosis_name"]): terms.diagnosis(d["diagnosis_name"], d["icd10_code"], lang)
-               for d in known}
-    sources = _sources(conn, uid)
+    reasons = {terms.key(d["diagnosis_name"]): {
+                   "label": terms.diagnosis(d["diagnosis_name"], d["icd10_code"], lang),
+                   "clinical_status": d["clinical_status"],
+                   "verification_status": d["verification_status"]} for d in known}
+    new_results = _new_results(conn, uid, s, names)
+    sources = _sources(conn, uid, [r["id"] for r in still["open"]] + [r["id"] for r in new_results])
 
     return {
         **base,
@@ -324,7 +332,7 @@ def report(conn, lang: str = "en", since: date | None = None, tz: tzinfo | None 
             "rows": [{"code": r["type_code"], "name": names.get(r["type_code"], r["type_code"]),
                       **_value({**r, "effective_at": r["at"]}),
                       "since": r["since"], "streak": r["streak"],
-                      "source": _source(sources, r["type_code"], r["at"]),
+                      "source": _source(sources, r["id"]),
                       "newer_pending": bool(r["newer_pending"])} for r in still["open"]],
         },
         "pending_days": _pending_days(conn, uid),
@@ -334,8 +342,9 @@ def report(conn, lang: str = "en", since: date | None = None, tz: tzinfo | None 
             "since": s,
             "since_source": window["source"],
             "last_visit": window["last_visit"],
-            "results": [{**r, "source": _source(sources, r["code"], r["at"])}
-                        for r in _new_results(conn, uid, s, names)],
+            # the observation's id only finds its source: it is not part of the sheet
+            "results": [{**{k: v for k, v in r.items() if k != "id"},
+                         "source": _source(sources, r["id"])} for r in new_results],
             "medications": _medication_changes(conn, uid, s, lang, reasons),
             "diagnoses": [_diagnosis(d, lang) for d in known if d["diagnosed_at"] >= s],
         },

@@ -60,9 +60,23 @@ const STATUSES = ["low", "high", "critical", "normal"];
 export const statusText = (status, tr) => tr.t(`status.${STATUSES.includes(status) ? status : "unknown"}`);
 
 /** "↑ high", "↓ low", "‼ critical": a shape and a word, so the status survives a black-and-white copy. */
-export function statusMarked(status, tr) {
+export function statusMarked(status, tr, row = null) {
   const word = statusText(status, tr);
-  return ["low", "high", "critical"].includes(status) ? `${tr.t(`mark.${status}`)} ${word}` : word;
+  if (status === "critical") {
+    // ‼ alone says nothing of the way: "‼↑ critical high" when the value and its range tell it
+    const dir = criticalDirection(row);
+    return dir ? `${tr.t("mark.critical")}${tr.t(`mark.${dir}`)} ${word} ${statusText(dir, tr)}` : `${tr.t("mark.critical")} ${word}`;
+  }
+  return ["low", "high"].includes(status) ? `${tr.t(`mark.${status}`)} ${word}` : word;
+}
+
+/** "high" or "low" for a critical value, from its number against its range; null when they don't tell. */
+export function criticalDirection(row) {
+  const v = row?.value;
+  if (v === null || v === undefined || !Number.isFinite(Number(v))) return null;
+  if (row.ref_max !== null && row.ref_max !== undefined && Number(v) > Number(row.ref_max)) return "high";
+  if (row.ref_min !== null && row.ref_min !== undefined && Number(v) < Number(row.ref_min)) return "low";
+  return null;
 }
 
 /**
@@ -89,6 +103,21 @@ export function sheetLabels(data) {
 }
 
 export const hasUntranslated = (data) => sheetLabels(data).some((label) => !label.translated);
+
+/**
+ * The lines on how the sheet named the user's entries: each only when it did so at least once (a
+ * diagnosis given its code's title, a medicine its active substance).
+ */
+export function termMethods(data) {
+  const c = data.changes ?? { medications: {}, diagnoses: [] };
+  const diag = [...(data.diagnoses ?? []), ...(c.diagnoses ?? [])].map((d) => d.label);
+  const meds = [data.medications, c.medications?.started, c.medications?.stopped, c.medications?.stopped_undated]
+    .flatMap((rows) => rows ?? []);
+  const keys = [];
+  if (diag.some((l) => l?.translated) || meds.some((m) => m.prescribed_for_label?.translated)) keys.push("terms.method_diag");
+  if (meds.some((m) => m.label?.translated)) keys.push("terms.method_meds");
+  return keys;
+}
 
 /**
  * Where a value came from, with ● (confirmed: every value on the sheet is approved): "Demo Lab, form
@@ -192,12 +221,32 @@ export function medicationDetail(med, tr, { stopped = false } = {}) {
     [dose, perDay].filter(Boolean).join(", "),
     product,
     when,
-    (med.prescribed_for_label || med.prescribed_for) && tr.t("meds.for", { text: termText(med.prescribed_for_label, med.prescribed_for, tr) }),
+    (med.prescribed_for_label || med.prescribed_for) && tr.t("meds.for", { text: reasonText(med, tr) }),
   ].filter(Boolean).join(" · ");
 }
 
 const ACTIVE = ["active", "recurrence", "relapse"];
 const IN_QUESTION = ["provisional", "suspected", "differential"];
+
+/** A diagnosis status word in the sheet's language; one it has no word for, in quotes. */
+function statusWord(prefix, value, tr) {
+  return tr.has(`${prefix}.${value}`) ? tr.t(`${prefix}.${value}`) : tr.t("terms.quote", { text: value });
+}
+
+/** The marks a diagnosis carries beyond "active, confirmed": past, in question… */
+function diagnosisMarks(d, tr) {
+  return [
+    d.clinical_status && d.clinical_status !== "active" && statusWord("clinical", d.clinical_status, tr),
+    d.verification_status && d.verification_status !== "confirmed" && statusWord("verification", d.verification_status, tr),
+  ].filter(Boolean);
+}
+
+/** A medication's "for: …": the diagnosis it names keeps its marks ("(suspected)"), as in the list. */
+function reasonText(med, tr) {
+  const text = termText(med.prescribed_for_label, med.prescribed_for, tr);
+  const marks = med.prescribed_for_status ? diagnosisMarks(med.prescribed_for_status, tr) : [];
+  return marks.length ? `${text} (${marks.join(", ")})` : text;
+}
 
 /**
  * Diagnoses by status: confirmed (and active), in question, past. A refuted one is left out: it is
@@ -216,11 +265,9 @@ export function groupDiagnoses(diagnoses) {
 
 /** "E78.0 · suspected · since 26 Oct 2026" */
 export function diagnosisDetail(d, tr) {
-  const word = (prefix, value) => (tr.has(`${prefix}.${value}`) ? tr.t(`${prefix}.${value}`) : tr.t("terms.quote", { text: value }));
   return [
     d.icd10,
-    d.clinical_status && !["active"].includes(d.clinical_status) && word("clinical", d.clinical_status),
-    d.verification_status && d.verification_status !== "confirmed" && word("verification", d.verification_status),
+    ...diagnosisMarks(d, tr),
     d.at && tr.t("diag.since", { date: reportDate(d.at, tr) }),
   ].filter(Boolean).join(" · ");
 }
@@ -259,7 +306,7 @@ export function outLead(out, tr) {
 export function resultChange(row, tr) {
   return {
     now: reportValue(row, tr),
-    status: row.status && row.status !== "normal" ? statusMarked(row.status, tr) : "",
+    status: row.status && row.status !== "normal" ? statusMarked(row.status, tr, row) : "",
     before: row.before
       ? tr.t("changes.before", { value: reportValue(row.before, tr), date: reportDate(row.before.at, tr) })
       : tr.t("changes.first"),

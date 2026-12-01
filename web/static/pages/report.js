@@ -13,7 +13,7 @@ import { el, errorState } from "../components.js";
 import { LANG, t } from "../strings.js";
 import {
   LANG_KEY, NAME_KEY, allergyDetail, bpLines, browserZone, changeShort, changesNote, stoppedMedications, truncatedText,
-  changesTitle, diagnosisDetail, footerText, hasUntranslated, pendingLine, sourceText, statusMarked, termText,
+  changesTitle, diagnosisDetail, footerText, hasUntranslated, pendingLine, termMethods, sourceText, statusMarked, termText,
   groupDiagnoses, loadQuestions, medicationDetail, methodText, miniChart, noOtherChanges, outLead,
   profileLine, reportDate, reportRange, reportUnit, reportValue, resultChange, saveQuestions,
   streakText, trendLabel, trendSpan,
@@ -100,7 +100,7 @@ function outOfRange(data, tr) {
       el("tbody", {}, ...rows.map((r) => el("tr", { "data-status": r.status },
         el("th", { scope: "row" }, r.name,
           r.newer_pending && el("span", { class: "report-note" }, tr.t("out.newer_pending"))),
-        el("td", { class: "num" }, reportValue(r, tr), " ", el("strong", { class: "report-status" }, statusMarked(r.status, tr))),
+        el("td", { class: "num" }, reportValue(r, tr), " ", el("strong", { class: "report-status" }, statusMarked(r.status, tr, r))),
         el("td", { class: "num" }, reportRange(r, tr)),
         el("td", { class: "report-source" }, sourceText(r.source, tr, r.at)),
         el("td", {}, streakText(r, tr)))))),
@@ -222,7 +222,7 @@ function sheet(data, tr, state) {
       pending && el("p", { class: "report-pending" },
         el("span", { class: "report-mark", "aria-hidden": "true" }, pending.slice(0, 1)), pending.slice(1)),
       hasUntranslated(data) && el("p", {}, tr.t("terms.as_entered")),
-      el("p", {}, tr.t("terms.method")),
+      ...termMethods(data).map((key) => el("p", {}, tr.t(key))),
       data.rcv.markers.length > 0 && el("p", {}, methodText(data.rcv, tr))));
   // the footer repeats on every printed page: a fixed element, and an empty table footer of the
   // same height that the browser repeats on each page, so the content never runs under it

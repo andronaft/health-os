@@ -24,9 +24,9 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 - Visit report: a sheet a doctor can trust on paper. In the order a doctor reads it: the patient's
   own words first, then ⚠ allergies, medicines | diagnoses, home blood pressure, results out of
   range, what changed, and ruled "Notes from the visit" (no "seen by" or signature line). Every
-  lab value has a Source column (the lab and the date of its form, from the panel it is on) with ●
-  for confirmed; a status is a mark and a bold word (↑ high, ↓ low, ‼ critical, the critical row in
-  an ink frame) and the trend charts are ink and grey, so a black-and-white copy keeps them. A ◌
+  lab value has a Source column (the lab and the date of its form, from the panel that very value is
+  on, so two forms of one day never swap labs) with ● for confirmed; a status is a mark and a bold word (↑ high, ↓ low, ‼↑ critical high, the critical
+  row in an ink frame) and the trend charts are ink and grey, so a black-and-white copy keeps them. A ◌
   line says how many values are still unconfirmed, from which days, and that they are not on the
   sheet. Home blood pressure is the Vitals page's own ESH summary of the latest diary (a mean only
   when the protocol was followed) against the 135/85 home threshold. The name is a blank line to
@@ -34,10 +34,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   kept in this browser only.
 - Visit report: the Spanish and Ukrainian sheets are no longer half English. The patient's own
   entries are put into the sheet's language by a small hand-written dictionary
-  (`web/report_terms.py`): diagnoses by their ICD-10 code (CIE-10-ES / МКХ-10 titles), medicines
+  (`web/report_terms.py`): a diagnosis by its ICD-10 code's title (CIE-10-ES / МКХ-10) when the name entered agrees with
+  the code (else the name as entered), medicines
   by active substance, common allergens and reactions; anything it doesn't know is printed in
   quotes with a line saying it is as the patient wrote it. A "for: …" naming a diagnosis on record
-  reads as that diagnosis. A test renders every text of the sheet in es and uk and fails if any
+  reads as that diagnosis, with its "suspected" or "resolved" mark. A test renders every text of the sheet in es and uk and fails if any
   word fell back to English. Ukrainian lines no longer end in a double full stop after "р.".
 - Browser UI: the home page says less. In order, and each block only when it has something to
   say: critical values, a missing date of birth or sex, allergies (always: "none known" is worth

@@ -26,7 +26,7 @@ import {
   medicationDetail, methodText, miniChart, outLead, percentText, profileLine as reportProfile, reportDate, reportRange,
   reportUnit, reportValue, resultChange, saveQuestions, streakText, trendSpan, QUESTIONS_KEY,
   changesNote, noOtherChanges, stoppedMedications, truncatedText,
-  bpLines, changesTitle, hasUntranslated, pendingLine, sheetLabels, sourceText as reportSource, statusMarked, termText,
+  bpLines, changesTitle, hasUntranslated, pendingLine, sheetLabels, sourceText as reportSource, statusMarked, termMethods, termText,
   trendLabel, NAME_KEY,
 } from "../web/static/pages/report-model.js";
 import { DICTIONARIES, REPORT_LANGS, translator } from "../web/static/pages/report-strings.js";
@@ -1238,6 +1238,12 @@ test("allergies and medications: a known term in the sheet's language, anything 
   assert.equal(medicationDetail({ name: "X", product_type: "unknown-type" }, en), "");
   assert.equal(medicationDetail({ name: "X", prescribed_for: "Tension-type headache",
     prescribed_for_label: { text: "Cefalea de tipo tensional", translated: true } }, es), "para: Cefalea de tipo tensional");
+  // the diagnosis it names keeps its marks: in question, or past
+  assert.equal(medicationDetail({ name: "X", prescribed_for: "hypertension",
+    prescribed_for_label: { text: "Hipertensión esencial (primaria)", translated: true },
+    prescribed_for_status: { clinical_status: "active", verification_status: "suspected" } }, es), "para: Hipertensión esencial (primaria) (sospecha)");
+  assert.equal(medicationDetail({ name: "X", prescribed_for: "anaemia", prescribed_for_label: { text: "Anemia", translated: true },
+    prescribed_for_status: { clinical_status: "resolved", verification_status: "confirmed" } }, uk), "від: Anemia (вилікуваний)");
   assert.equal(medicationDetail({ name: "X", prescribed_for: "my knees", prescribed_for_label: { text: "my knees", translated: false } }, es),
     "para: «my knees»");
 });
@@ -1257,11 +1263,25 @@ test("a term of the patient's own: translated, or in the language's quotes, neve
   assert.equal(hasUntranslated(data), false);
 });
 
+test("the line on how entries were named is printed only for what was named that way", () => {
+  const diag = (translated) => ({ label: { text: "D", translated } });
+  const med = (translated) => ({ label: { text: "M", translated }, prescribed_for_label: null });
+  assert.deepEqual(termMethods({ diagnoses: [diag(false)], medications: [med(false)] }), []);
+  assert.deepEqual(termMethods({ diagnoses: [diag(true)], medications: [med(false)] }), ["terms.method_diag"]);
+  assert.deepEqual(termMethods({ diagnoses: [], medications: [med(true)] }), ["terms.method_meds"]);
+  assert.deepEqual(termMethods({ diagnoses: [diag(true)], medications: [], changes: { medications: { started: [med(true)] }, diagnoses: [] } }),
+    ["terms.method_diag", "terms.method_meds"]);
+});
+
 test("a status is a shape and a word, for a black-and-white copy", () => {
   assert.equal(statusMarked("high", es), "↑ alto");
   assert.equal(statusMarked("low", uk), "↓ знижено");
   assert.equal(statusMarked("critical", en), "‼ critical");
   assert.equal(statusMarked("normal", es), "en rango");
+  // a critical value says which way: from its number against its range
+  assert.equal(statusMarked("critical", en, { value: 7.1, ref_min: 3.5, ref_max: 5.1 }), "‼↑ critical high");
+  assert.equal(statusMarked("critical", es, { value: 2.4, ref_min: 3.5, ref_max: 5.1 }), "‼↓ crítico bajo");
+  assert.equal(statusMarked("critical", uk, { value: null, text: "+++", ref_min: null, ref_max: null }), "‼ критично");
 });
 
 test("every value says where it came from, with ● for confirmed", () => {
@@ -1274,10 +1294,12 @@ test("every value says where it came from, with ● for confirmed", () => {
 test("the ◌ line names the days of values not yet confirmed, and is silent when there are none", () => {
   assert.equal(pendingLine({ pending_values: 0, pending_days: { days: [], more: false } }, es), "");
   assert.equal(pendingLine({ pending_values: 2, pending_days: { days: ["2026-11-27"], more: false } }, es),
-    "◌ 2 valores del 27 nov 2026 los leyó una máquina y el paciente aún no los ha confirmado: no figuran en esta hoja.");
+    "◌ 2 valores del 27 nov 2026 aún no los ha confirmado el paciente: no figuran en esta hoja.");
   assert.match(pendingLine({ pending_values: 5, pending_days: { days: ["2026-11-27", "2026-11-20"], more: true } }, en),
-    /^◌ 5 values from 27 Nov 2026, 20 Nov 2026 and earlier were read by machine/);
-  assert.match(pendingLine({ pending_values: 1, pending_days: { days: ["2026-11-27"], more: false } }, uk), /^◌ 1 значення від 27 лист\. 2026 р\. прочитала машина/);
+    /^◌ 5 values from 27 Nov 2026, 20 Nov 2026 and earlier are not yet confirmed/);
+  assert.match(pendingLine({ pending_values: 1, pending_days: { days: ["2026-11-27"], more: false } }, uk), /^◌ 1 значення від 27 лист\. 2026 р\. пацієнт ще не підтвердив/);
+  // a value waiting for review need not have been read by a machine (a recompute can send one back)
+  for (const tr of [en, uk, es]) assert.doesNotMatch(pendingLine({ pending_values: 3, pending_days: { days: ["2026-11-27"] } }, tr), /machine|машин|máquina/);
 });
 
 const BP_DIARY = {
@@ -1288,7 +1310,7 @@ const BP = { unit: "mmHg", diary: BP_DIARY, above_threshold: false, threshold: {
 
 test("home blood pressure on the sheet is the ESH diary's mean, said with its dates and the threshold", () => {
   const { lines, pending } = bpLines(BP, es);
-  assert.equal(lines[0], "134/83 mmHg: media de 24 tomas de mañana y tarde, 25 nov 2026 – 30 nov 2026; sin el primer día del diario (24 nov 2026).");
+  assert.equal(lines[0], "134/83 mmHg: media de 24 tomas de mañana y noche, 25 nov 2026 – 30 nov 2026; sin el primer día del diario (24 nov 2026).");
   assert.equal(lines[1], "Por debajo del umbral domiciliario de 135/85 mmHg.");
   assert.equal(pending, "");
   assert.equal(bpLines({ ...BP, above_threshold: true }, uk).lines[1], "↑ На рівні або вище домашнього порогу (135/85 мм рт. ст.).");
@@ -1297,6 +1319,10 @@ test("home blood pressure on the sheet is the ESH diary's mean, said with its da
   assert.equal(notFollowed.length, 1);
   assert.match(notFollowed[0], /needs 3 complete days .* this one has 1\. No mean is given\.$/);
   assert.doesNotMatch(notFollowed[0], /\d{3}\/\d{2}/);
+  // Ukrainian: no "3 повних днів" (3 takes "дні"); the number is said apart from the noun
+  const notFollowedUk = bpLines({ ...BP, above_threshold: null, diary: { ...BP_DIARY, mean: null, followed: false, counted_days: 1 } }, uk).lines[0];
+  assert.doesNotMatch(notFollowedUk, /\d+ повних днів/);
+  assert.match(notFollowedUk, /щонайменше 3, а тут — 1\./);
   // no time of day: a plain mean, said to be one, and no threshold verdict
   const plain = bpLines({ ...BP, above_threshold: true, diary: { ...BP_DIARY, timing: "unrecorded", followed: null, mean: { systolic: 140, diastolic: 90, n: 6, from_day: "2026-11-25" } } }, es).lines;
   assert.deepEqual(plain, ["140/90 mmHg: media simple de 6 valores sin hora del día, 25 nov 2026 – 30 nov 2026. No es una comprobación del protocolo."]);
@@ -1340,7 +1366,7 @@ function sheetTexts(data, tr) {
     tr.t("questions.title"), tr.t("questions.placeholder"), tr.t("allergies.title"), tr.t("allergies.none"), tr.t("meds.title"), tr.t("meds.none"),
     tr.t("diag.title"), tr.t("diag.none"), tr.t("bp.title"), tr.t("bp.source"), tr.t("out.title"), tr.t("out.newer_pending"), tr.t("source.legend"),
     tr.t("trends.title"), tr.t("trends.band"), tr.t("changes.results"), tr.t("changes.meds_started"), tr.t("changes.meds_stopped"),
-    tr.t("changes.diagnoses"), tr.t("notes.title"), tr.t("terms.as_entered"), tr.t("terms.method"), tr.t("empty"), tr.t("profile.missing"),
+    tr.t("changes.diagnoses"), tr.t("notes.title"), tr.t("terms.as_entered"), tr.t("terms.method_diag"), tr.t("terms.method_meds"), tr.t("empty"), tr.t("profile.missing"),
     tr.t("changes.results.none", { date: "" }), tr.t("changes.none_else", { date: "" })];
   for (const key of ["confirmed", "in_question", "past"]) out.push(tr.t(`diag.${key}`));
   for (const key of ["marker", "value", "range", "source", "since"]) out.push(tr.t(`out.col.${key}`));
