@@ -20,7 +20,6 @@ import {
   specimenOptions, specimenWord, statusMark, tableRows, tn, trendLines,
   unconverted,
 } from "../web/static/pages/labs-model.js";
-import { printedAs, sourceMeta, sourceTitle } from "../web/static/pages/review-model.js";
 import {
   bpKey, bpOption, diaryState, diaryView, heatmapOption, heatmapSummary, panelTitle, pressure, quartiles, readoutAt as vitalsReadout,
   seriesName, wearableOption, wearablePanels, windowLinks, withGaps,
@@ -510,7 +509,7 @@ test("counts read as one or many", () => {
 import { BAND_FROM, BAND_TO, rangeBar, rangeMark, rangePosition, trackDomain } from "../web/static/pages/range-model.js";
 import {
   canonicalRangeText, conversionText, defaultRangeText, documentText, panelText, rangeStatusText, rangeText,
-  reviewLines, valueCellView,
+  chainNote, sourceOf, stampChain, valueCellView,
 } from "../web/static/pages/observation-model.js";
 
 test("the range bar: below, inside, above, with the range in the middle of the track", () => {
@@ -642,23 +641,36 @@ test("the drawer says where the range came from; a default is only a hint", () =
   assert.equal(canonicalRangeText({ range: { canonical: { min: 1, max: 2 } }, canonical: { state: "same_unit" }, printed: {} }), "");
 });
 
-test("the drawer's review lines: a pending value is never dated as reviewed", () => {
+test("the drawer's chain of stamps: a pending value is never stamped as confirmed", () => {
   const review = { status: "pending", channel: "mcp", staged_at: "2026-11-20T10:00:00+00:00", approved_at: null, source_reviewed_at: null, reviewed_by: null };
-  assert.deepEqual(reviewLines({ review, pending: true }), [
-    "Review status: pending", "Came in by: the assistant, from a form", "Recorded on 2026-11-20", "Not reviewed yet."]);
-  // even if a date slipped through, a pending value says it is not reviewed
-  assert.equal(reviewLines({ review: { ...review, approved_at: "2026-11-21", source_reviewed_at: "2026-11-21" }, pending: true }).at(-1), "Not reviewed yet.");
-  // the row's own approval date, not the source's later one
-  assert.equal(reviewLines({ review: { ...review, status: "approved", approved_at: "2026-07-01T09:00:00+00:00", source_reviewed_at: "2026-09-15T09:00:00+00:00", reviewed_by: "human" }, pending: false }).at(-1),
-    "Approved on 2026-07-01 by you");
-  // no history of its own: the source's date, said as the source's
-  assert.equal(reviewLines({ review: { ...review, status: "approved", source_reviewed_at: "2026-09-15T09:00:00+00:00", reviewed_by: "human" }, pending: false }).at(-1),
-    "Approved; its source was last approved on 2026-09-15");
-  assert.equal(reviewLines({ review: { ...review, status: "approved", approved_at: "2026-11-21T09:00:00+00:00", reviewed_by: "human" }, pending: false }).at(-1),
-    "Approved on 2026-11-21 by you");
-  assert.equal(reviewLines({ review: { status: "approved", channel: "manual", staged_at: null, approved_at: null, source_reviewed_at: null }, pending: false }).at(-1),
-    "No separate review recorded: it was stored as approved.");
-  assert.equal(reviewLines({ review: { status: "weird", channel: "fax" }, pending: true })[0], "Review status: weird");
+  const panel = { facility: "Demo Lab" };
+  assert.deepEqual(stampChain({ review, pending: true, panel }), [
+    { state: "read", by: "machine", date: "2026-11-20T10:00:00+00:00", source: { kind: "form", lab: "Demo Lab" } }]);
+  // even if a date slipped through, a pending value carries only the pencil
+  const slipped = stampChain({ review: { ...review, approved_at: "2026-11-21", reviewed_by: "human" }, pending: true, panel });
+  assert.deepEqual(slipped.map((s) => s.state), ["read"]);
+  // read by the machine, then confirmed by you on the row's own day, not the source's later one
+  const approved = { ...review, status: "approved", approved_at: "2026-07-01T09:00:00+00:00", source_reviewed_at: "2026-09-15T09:00:00+00:00", reviewed_by: "human" };
+  const chain = stampChain({ review: approved, pending: false, panel });
+  assert.deepEqual(chain.map((s) => [s.state, s.by, s.date]), [
+    ["read", "machine", "2026-11-20T10:00:00+00:00"], ["approved", "you", "2026-07-01T09:00:00+00:00"]]);
+  assert.equal(chainNote({ review: approved, pending: false }), "");
+  // no history of its own: no date on the stamp, the source's date said as the source's
+  const undated = { ...approved, approved_at: null };
+  assert.equal(stampChain({ review: undated, pending: false, panel })[1].date, null);
+  assert.equal(chainNote({ review: undated, pending: false }),
+    "This value has no confirmation date of its own: its form was last confirmed on 2026-09-15.");
+  // stored approved, never reviewed: "stored as confirmed", never "by you", with its source
+  const stored = { status: "approved", channel: "seed", staged_at: "2026-01-01", approved_at: null, source_reviewed_at: null, reviewed_by: null };
+  assert.deepEqual(stampChain({ review: stored, pending: false, panel: null }), [
+    { state: "approved", by: null, date: null, source: { kind: "demo" } }]);
+  // entered by hand and waiting: the pencil, "not confirmed yet"
+  const hand = stampChain({ review: { ...stored, channel: "manual", status: "pending" }, pending: true, panel: null });
+  assert.deepEqual(hand, [{ state: "read", by: null, date: "2026-01-01", source: { kind: "hand" } }]);
+  // nothing in the record says a value was shown to a doctor: no chain ever has the seal
+  assert.ok(![chain, slipped, hand].flat().some((s) => s.state === "shown"));
+  assert.equal(sourceOf({ panel: null, document: { title: "scan" }, review: { channel: "fax" } }).kind, "form");
+  assert.equal(sourceOf({ panel: null, document: null, review: { channel: "fax" } }), null);
 });
 
 test("a value cell is pending only when the caller says so, never from a row's count", () => {
@@ -734,6 +746,11 @@ test("an out-of-range row says how long it has been out of range and if a newer 
 
 // ---- Review queue (#58) -----------------------------------------------------------------------
 
+import {
+  approvePhrase, formHeading, formIntro, formStamp, lineColumns, lineName, lineNote, linesDays, linesTableOptions, mapPhrase, numberText,
+  originalText, printedAs, summaryText,
+} from "../web/static/pages/review-model.js";
+
 const staging = (extra = {}) => ({
   source_id: "00000000-0000-0000-0000-000000000001",
   channel: "mcp",
@@ -745,19 +762,97 @@ const staging = (extra = {}) => ({
   total: 3,
   unmapped: 0,
   alarming: 0,
+  rows: [{ name: "Potassium", raw_name: "Калій", value: 4.4, unit: "mmol/L", at: "2026-11-17T00:00:00+00:00" }],
   ...extra,
 });
+const NOW = new Date("2026-11-30T12:00:00Z");
 
-test("a staging is named by its panel, its lab and its document", () => {
-  assert.equal(sourceTitle(staging()), "Lab panel, 2026-11-17 · Demo Lab");
-  assert.equal(sourceTitle(staging({ panel_type: "Lipids", document: "scan.pdf" })), "Lipids, 2026-11-17 · Demo Lab · scan.pdf");
-  assert.equal(sourceTitle(staging({ panel_date: null, facility: null })), "Staged on 2026-11-18");
+test("a waiting form is named by its lab and its date, in words", () => {
+  assert.equal(formHeading(staging(), NOW), "Lab results from Demo Lab, dated 17 November");
+  assert.equal(formHeading(staging({ facility: null, panel_date: "2025-03-02" }), NOW), "Lab results dated 2 March 2025");
+  assert.equal(formHeading(staging({ panel_date: null, facility: null }), NOW), "Values that came in on 18 November");
 });
 
-test("a staging says how many values, how many unrecognized and how many cannot wait", () => {
-  assert.equal(sourceMeta(staging()), "3 values · staged 2026-11-18 via mcp");
-  assert.equal(sourceMeta(staging({ total: 1, unmapped: 1, alarming: 1, channel: null })),
-    "1 value · 1 not recognized · 1 cannot wait · staged 2026-11-18");
+test("a waiting form carries the pencil stamp: who read it in, when, from where", () => {
+  assert.deepEqual(formStamp(staging()), { state: "read", by: "machine", date: "2026-11-18T10:00:00+00:00", source: { kind: "form", lab: "Demo Lab" } });
+  assert.equal(stampText(formStamp(staging()), { today: NOW }).text, "read by the machine on 18 November, from the Demo Lab form");
+  const byHand = formStamp(staging({ channel: "manual", panel_date: null }));
+  assert.equal(stampText(byHand, { today: NOW }).text, "not confirmed yet, entered by hand");
+});
+
+test("the review page says what happened, where the original is, and nothing technical", () => {
+  assert.equal(formIntro(staging()), "The assistant read 3 values from this form. None of them is in the record yet.");
+  assert.equal(formIntro(staging({ total: 1 })), "The assistant read 1 value from this form. It is not in the record yet.");
+  assert.match(formIntro(staging({ channel: "manual", total: 2 })), /^2 values were entered/);
+  assert.match(originalText(staging()), /isn't stored here: compare with the paper form/);
+  assert.match(originalText(staging({ document: "scan.pdf" })), /stored as “scan.pdf”, but this page can't show it/);
+  assert.equal(summaryText({ total: 3, sources: [staging()] }), "3 values are waiting for someone to check them against the form.");
+  assert.equal(summaryText({ total: 5, sources: [staging(), staging()] }), "5 values from 2 forms are waiting for someone to check them against the form.");
+  // the words a newcomer reads carry no tool names, ids or channels: those are under "Technical details"
+  const plain = [formHeading(staging(), NOW), formIntro(staging()), originalText(staging()), summaryText({ total: 3, sources: [staging()] }),
+    t("review.what.body"), t("review.what.read_only"), t("review.match.how"), t("review.mismatch.how")];
+  for (const text of plain) assert.doesNotMatch(text, /mcp|approve_staged|map_pending|staging|source_id|uuid/i, text);
+  assert.match(t("review.tech.tools"), /approve_staged_source/);
+});
+
+test("the sentence to send the assistant names the staging by its id and the day its list shows", () => {
+  assert.equal(approvePhrase(staging()),
+    "Confirm staging 00000000-0000-0000-0000-000000000001, the lab results from Demo Lab dated 2026-11-17: I have checked every number, unit and date against the form.");
+  // two stagings of one lab on one day: the sentences differ, by the id
+  const other = staging({ source_id: "00000000-0000-0000-0000-000000000002" });
+  assert.notEqual(approvePhrase(staging()), approvePhrase(other));
+  // the date is the lines' (effective_at, as list_pending_reviews prints it), not when it was staged
+  assert.doesNotMatch(approvePhrase(staging()), /2026-11-18|18 November/);
+  assert.equal(linesDays(staging({ rows: [{ at: "2026-11-17T00:00:00+00:00" }, { at: "2026-11-15T00:00:00+00:00" }] })), "2026-11-15 – 2026-11-17");
+  assert.match(approvePhrase(staging({ facility: null })), /^Confirm staging [0-9a-f-]{36}, the lab results dated 2026-11-17:/);
+  assert.equal(mapPhrase(staging(), { raw_name: "Фер." }), "In staging 00000000-0000-0000-0000-000000000001, the line “Фер.” is …");
+});
+
+test("values entered by hand are not called lab results, in the heading or in the sentence", () => {
+  const manual = staging({ channel: "manual", panel_date: null, facility: null });
+  assert.equal(formHeading(manual, NOW), "Values that came in on 18 November");
+  assert.equal(approvePhrase(manual),
+    "Confirm staging 00000000-0000-0000-0000-000000000001, the values dated 2026-11-17: I have checked every number, unit and date against where they were written down.");
+  assert.doesNotMatch(approvePhrase(manual), /lab results|the form/);
+});
+
+test("every line of a waiting form is a pending row, for screen readers", () => {
+  const options = linesTableOptions(staging({ rows: [{ name: "A", at: "2026-11-17" }, { name: "B", at: "2026-11-17" }] }), NOW);
+  assert.equal(typeof options.pending, "function");
+  assert.ok(options.rows.every((row) => options.pending(row) === true));
+  assert.equal(options.filterable, false);
+  assert.equal(options.caption, "What the machine read: Lab results from Demo Lab, dated 17 November");
+});
+
+test("the lines' date filters by what it shows as well as by its ISO date", () => {
+  const rows = [
+    { name: "Potassium", raw_name: "Potassium", value: 4.4, unit: "mmol/L", at: "2026-11-24T00:00:00+00:00" },
+    { name: "Ferritin", raw_name: "Ferritin", value: 35, unit: "ng/mL", at: "2026-10-02T00:00:00+00:00" },
+  ];
+  const columns = lineColumns(rows, NOW);
+  assert.deepEqual(filterRows(rows, columns, "November").map((r) => r.name), ["Potassium"]);
+  assert.deepEqual(filterRows(rows, columns, "24 nov").map((r) => r.name), ["Potassium"]);
+  assert.deepEqual(filterRows(rows, columns, "2026-10").map((r) => r.name), ["Ferritin"]);
+  const date = columns.find((c) => c.key === "at");
+  assert.equal(date.show(rows[0]), "24 November");
+  // a form's date is its calendar day, whatever the browser's zone
+  assert.equal(date.show({ at: "2026-11-24T00:00:00+00:00" }), "24 November");
+  // sorted by the ISO date, not by the words
+  assert.deepEqual(sortRows(rows, date).map((r) => r.name), ["Ferritin", "Potassium"]);
+});
+
+test("each line: its number apart from its unit, and what to look out for", () => {
+  const line = { value: 5.4, comparator: null, unit: "mmol/L", text: null };
+  assert.equal(numberText(line), "5.4");
+  assert.equal(numberText({ ...line, value: 5, comparator: "<" }), "<5");
+  assert.equal(numberText({ value: null, text: "negative", unit: null }), "negative");
+  assert.match(lineNote({ critical: true }), /^Beyond an alarm limit/);
+  assert.match(lineNote({ unverifiable: true, limit: true }), /Only a limit was printed/);
+  assert.match(lineNote({ unverifiable: true }), /doesn't know this unit/);
+  assert.match(lineNote({ unmapped: true }), /didn't recognize this test's name/);
+  assert.equal(lineNote({}), "");
+  assert.equal(lineName({ unmapped: true, raw_name: "Mystery", name: "Mystery" }), "“Mystery”");
+  assert.equal(lineName({ unmapped: false, raw_name: "Калій", name: "Potassium" }), "Potassium");
 });
 
 test("the printed name shows only when the marker it was matched to is named otherwise", () => {
@@ -1738,4 +1833,110 @@ test("privacy blur: tooltips are put aside while blurred and given back after", 
   assert.equal(year.getAttribute("title"), "1985: born, 3 records");
   assert.equal(mark.textContent, "Hypothyroidism · 2022-03-01");
   assert.equal(year.getAttribute("data-privacy-title"), null);
+});
+
+// ---- the three stamps (◌ ● ◉): words in every language, a shape the screen reader skips ----------
+import { STAMP_STATES, stamp, stampDate, stampState, stampText } from "../web/static/components.js";
+import { STAMP_LANGS } from "../web/static/strings.js";
+
+const STAMP_NOW = new Date("2026-11-30T12:00:00Z");
+const confirmed = { state: "approved", by: "you", date: "2026-11-27T09:12:00+00:00", source: { kind: "form", lab: "Demo Lab" } };
+
+test("a stamp reads as one sentence: its word, its day, where the value came from", () => {
+  assert.equal(stampText(confirmed, { lang: "uk", today: STAMP_NOW }).text, "підтвердили ви 27 листопада, з бланка Demo Lab");
+  assert.equal(stampText(confirmed, { lang: "en", today: STAMP_NOW }).text, "confirmed by you on 27 November, from the Demo Lab form");
+  assert.equal(stampText(confirmed, { lang: "es", today: STAMP_NOW }).text, "confirmado por usted el 27 de noviembre, del informe de Demo Lab");
+  const read = { state: "read", by: "machine", date: "2026-11-24", source: { kind: "form", lab: "Demo Lab" } };
+  assert.equal(stampText(read, { lang: "uk", today: STAMP_NOW }).text, "прочитала машина 24 листопада, з бланка Demo Lab");
+  assert.equal(stampText(read, { lang: "en", today: STAMP_NOW }).text, "read by the machine on 24 November, from the Demo Lab form");
+  assert.equal(stampText(read, { lang: "es", today: STAMP_NOW }).text, "leído por la máquina el 24 de noviembre, del informe de Demo Lab");
+  const shown = { state: "shown", date: "2026-10-21" };
+  assert.equal(stampText(shown, { lang: "uk", today: STAMP_NOW }).text, "показано лікарю 21 жовтня");
+  assert.equal(stampText(shown, { lang: "en", today: STAMP_NOW }).text, "shown to a doctor on 21 October");
+  assert.equal(stampText(shown, { lang: "es", today: STAMP_NOW }).text, "mostrado a un médico el 21 de octubre");
+});
+
+test("a stamp splits into its word and the detail the privacy blur covers", () => {
+  for (const lang of STAMP_LANGS) {
+    for (const state of STAMP_STATES) {
+      const { word, detail, text } = stampText({ ...confirmed, state, by: state === "read" ? "machine" : "you" }, { lang, today: STAMP_NOW });
+      assert.ok(word && detail, `${lang} ${state}`);
+      assert.equal(word + detail, text);
+      assert.match(detail, /Demo Lab/);
+      assert.doesNotMatch(word, /Demo Lab|\d/);
+    }
+  }
+});
+
+test("a stamp never claims more than the record says", () => {
+  // an unknown state is the pencil; a "shown" stamp is never "seen by" a doctor
+  assert.equal(stampState("seen"), "read");
+  assert.equal(stampState(undefined), "read");
+  for (const lang of STAMP_LANGS) {
+    assert.doesNotMatch(stampText({ state: "shown" }, { lang }).text, /seen|бачив|visto/i);
+  }
+  // not read by the machine: only "not confirmed yet", with no date
+  assert.equal(stampText({ state: "read", date: "2026-11-24" }, { today: STAMP_NOW }).text, "not confirmed yet");
+  // confirmed with no review on record: never "by you", never dated
+  assert.equal(stampText({ state: "approved", date: "2026-11-24" }, { lang: "uk", today: STAMP_NOW }).text, "записано як підтверджене");
+  // no source, no date: the word alone
+  assert.equal(stampText({ state: "approved", by: "you" }, { lang: "es" }).text, "confirmado por usted");
+  // anything that isn't a stamp language is English
+  assert.equal(stampText({ state: "shown" }, { lang: "fr" }).text, "shown to a doctor");
+});
+
+test("a stamp's day: the year only when it isn't this year's, a calendar day in any time zone", () => {
+  assert.equal(stampDate("2025-11-27", "uk", STAMP_NOW), "27 листопада 2025 р.");
+  assert.equal(stampDate("2025-11-27T10:00:00+00:00", "en", STAMP_NOW, { timeZone: "Europe/Madrid" }), "27 November 2025");
+  assert.equal(stampDate("2025-11-27", "en", STAMP_NOW), "27 November 2025");
+  // a moment is the day it was where the browser is: read in just after midnight in Valencia
+  assert.equal(stampDate("2026-11-26T23:30:00+00:00", "en", STAMP_NOW, { timeZone: "Europe/Madrid" }), "27 November");
+  assert.equal(stampDate("2026-11-26T23:30:00+00:00", "en", STAMP_NOW, { timeZone: "UTC" }), "26 November");
+  assert.equal(stampText({ state: "read", by: "machine", date: "2026-11-26T23:30:00+00:00" }, { today: STAMP_NOW, timeZone: "Europe/Madrid" }).text,
+    "read by the machine on 27 November");
+  // a form's date, stored as midnight UTC, stays its calendar day in any zone
+  assert.equal(stampDate("2026-11-27T00:00:00+00:00", "en", STAMP_NOW, { calendar: true }), "27 November");
+  assert.equal(stampDate("2026-11-27", "en", STAMP_NOW, { timeZone: "America/New_York" }), "27 November");
+  // the year: a moment of 31 December in UTC is already next year in Tokyo
+  assert.equal(stampDate("2025-12-31T20:00:00+00:00", "en", STAMP_NOW, { timeZone: "Asia/Tokyo" }), "1 January");
+  assert.equal(stampDate(null, "en", STAMP_NOW), "");
+  assert.equal(stampDate("garbage", "en", STAMP_NOW), "");
+});
+
+// a few DOM calls are all stamp() needs: enough of a document to build it without a browser
+function fakeDocument() {
+  const node = (name) => ({
+    localName: name, attributes: {}, children: [],
+    setAttribute(key, value) { this.attributes[key] = String(value); },
+    addEventListener() {},
+    append(...items) { this.children.push(...items); },
+  });
+  return { createElement: node, createElementNS: (ns, name) => ({ ...node(name), ns }) };
+}
+const textOf = (n) => (typeof n === "string" ? n : n.attributes?.["aria-hidden"] === "true" ? "" : n.children.map(textOf).join(""));
+
+test("a stamp element: its shape hidden from screen readers, its sentence read out", () => {
+  const saved = globalThis.document;
+  globalThis.document = fakeDocument();
+  try {
+    for (const state of STAMP_STATES) {
+      const node = stamp({ ...confirmed, state }, { lang: "uk", today: STAMP_NOW });
+      assert.equal(node.attributes["data-stamp"], state);
+      const [mark, word, detail] = node.children;
+      assert.equal(mark.localName, "svg");
+      assert.equal(mark.attributes["aria-hidden"], "true");
+      assert.equal(word.attributes.class, "stamp-word");
+      assert.equal(detail.attributes.class, "stamp-detail");
+    }
+    const node = stamp(confirmed, { lang: "uk", today: STAMP_NOW });
+    assert.equal(textOf(node), "підтвердили ви 27 листопада, з бланка Demo Lab");
+    // three different shapes: a dotted ring, a dot, a dot in a ring
+    const shapes = STAMP_STATES.map((state) => JSON.stringify(stamp({ state }).children[0].children.map((c) => c.attributes)));
+    assert.equal(new Set(shapes).size, 3);
+    assert.ok(stamp({ state: "read" }).children[0].children[0].attributes["stroke-dasharray"]);
+    // the word alone: no empty detail
+    assert.equal(stamp({ state: "approved", by: "you" }).children.length, 2);
+  } finally {
+    globalThis.document = saved;
+  }
 });
