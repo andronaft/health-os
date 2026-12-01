@@ -21,6 +21,25 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   is ink with its ✕ on a grey meter, the privacy and "worth checking" blocks are neutral, and the
   wallet card's red cross is now a black band with the words. The visit sheet stays white in the
   dark theme. A mark ("pencil to ink") in the menu and, for the first time, a favicon.
+- Browser UI: three stamps say who put a value down — ◌ "read by the machine" (or "not confirmed
+  yet" for one entered by hand), ● "confirmed by you" (or "stored as confirmed" when no review is on
+  record, never dated then), ◉ "shown to a doctor". Each is an SVG shape hidden from screen readers
+  plus words read as one sentence, e.g. "confirmed by you on 27 November, from the Demo Lab form",
+  in English, Ukrainian and Spanish (`stamp()` in `components.js`). The value drawer's "Review" and
+  "Source" parts are now one chain of stamps, oldest first; a value awaiting review carries ◌
+  instead of italics and a dashed underline. The privacy blur keeps a stamp's word readable and
+  blurs its date and source. ◉ is drawn nowhere yet: nothing in the record says a value was shown
+  to a doctor.
+- Browser UI: the review queue in plain words, for someone who has never seen health-os. It says
+  what the page is, names each waiting form by its lab and date with its ◌ stamp, says where the
+  original is (this page cannot show it), asks to check the number, the unit and the date of every
+  line (each in its own column, numbers in plain type), and gives the sentence to send the
+  assistant once every line matches, with a Copy button. The sentence names the staging by its id
+  and the date the assistant's list shows, so two forms of one day can't be mixed up. What to do
+  when the machine did not recognize a test is said too, and so is what can't be done yet: nothing
+  corrects or removes a waiting value, so a line that doesn't match stays unconfirmed. The page
+  stays read-only. The channel and MCP tool names moved under "Technical details". Dates on the
+  stamps are the browser's day: the database sends times in UTC.
 
 ### Added
 - Emergency packet (#74): `core/emergency.py` builds, from approved data only and with no model,

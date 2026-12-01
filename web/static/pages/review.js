@@ -1,50 +1,98 @@
-// The review queue page (#58): every value awaiting review, by the staging it came in. None of it is
-// a fact yet, so every row is drawn as pending. Read-only: approving and mapping stay with the MCP
-// client, on the user's explicit instruction.
+// The review page (#58), in plain words: values read from a form (or entered) wait here until a person
+// compares them with the form and tells the assistant they match. Written for someone who has never
+// seen health-os. Every waiting form carries the pencil stamp ◌; its numbers are set in plain type, not
+// italics or hatching. Read-only: confirming happens in the chat with the assistant (MCP), on the
+// person's own words, so the page gives them the sentence to send.
 
 import { api } from "../api.js";
-import { dataTable, el, emptyState, formatDate, formatRange, formatValue, statusPill } from "../components.js";
+import { dataTable, el, emptyState, stamp } from "../components.js";
 import { LANG, t } from "../strings.js";
-import { tn } from "./labs-model.js";
-import { pendingName, pendingNote } from "./overview-model.js";
-import { printedAs, sourceMeta, sourceTitle } from "./review-model.js";
+import { copyText } from "./emergency-model.js";
+import {
+  approvePhrase, formHeading, formIntro, formStamp, lineName, linesTableOptions, mapPhrase, numberText, originalText,
+  printedAs, summaryText,
+} from "./review-model.js";
 
-const FILTER_ABOVE = 8;
-const quiet = (text) => el("p", { class: "quiet" }, text);
-
-function markerCell(row) {
-  const printed = printedAs(row);
-  return printed ? el("span", {}, pendingName(row), el("br"), el("span", { class: "quiet" }, printed)) : pendingName(row);
+/** The old way, for a browser without the Clipboard API: a selected off-screen textarea. */
+function execCopy(text) {
+  const area = el("textarea", { class: "visually-hidden", readonly: true, "aria-hidden": "true" });
+  area.value = text;
+  document.body.append(area);
+  area.select();
+  try {
+    return document.execCommand("copy");
+  } finally {
+    area.remove();
+  }
 }
 
-function sourceSection(source) {
-  const table = dataTable({
-    caption: sourceTitle(source),
-    rows: source.rows,
-    pending: () => true,
-    filterable: source.rows.length > FILTER_ABOVE,
-    columns: [
-      { key: "name", label: t("overview.col.marker"), value: pendingName, render: markerCell },
-      {
-        key: "value",
-        label: t("overview.col.value"),
-        numeric: true,
-        render: (row) => el("span", { class: "value-pending" }, formatValue(row)),
-        text: formatValue,
-      },
-      { key: "range", label: t("overview.col.range"), value: formatRange, sortable: false },
-      { key: "status", label: t("overview.col.status"), sortable: false, value: () => t("status.pending"), render: () => statusPill("pending") },
-      { key: "at", label: t("overview.col.date"), render: (row) => formatDate(row.at) },
-      { key: "flag", label: t("overview.col.note"), wrap: true, value: pendingNote },
-      // why a row came back to review, when it says: most rows have no notes
-      source.rows.some((row) => row.notes) && { key: "notes", label: t("review.col.notes"), wrap: true, sortable: false },
-    ].filter(Boolean),
+/** A sentence to send the assistant, with a Copy button; if copying is blocked, the text is selected. */
+function sayThis(text, { copy = true } = {}) {
+  const quote = el("blockquote", { class: "review-say-text" }, text);
+  const status = el("span", { class: "review-copy-status", role: "status" });
+  const button = copy && el("button", {
+    type: "button",
+    onclick: async () => {
+      const result = await copyText(text, navigator.clipboard, execCopy);
+      status.textContent = t(result === "copied" ? "review.copied" : "review.copy_failed");
+      if (result !== "copied") {
+        const range = document.createRange();
+        range.selectNodeContents(quote);
+        window.getSelection().removeAllRanges();
+        window.getSelection().addRange(range);
+      }
+      clearTimeout(button.timer);
+      button.timer = setTimeout(() => { status.textContent = ""; }, 4000);
+    },
+  }, t("review.copy"));
+  // its own class: the button and its status stay readable under the privacy blur, the sentence doesn't
+  return el("div", { class: "review-say" }, quote, copy && el("p", { class: "review-copy" }, button, " ", status));
+}
+
+function nameCell(row) {
+  const printed = printedAs(row);
+  return printed ? el("span", {}, lineName(row), el("br"), el("span", { class: "quiet" }, printed)) : lineName(row);
+}
+
+// how a cell is drawn, by column; the columns themselves (what sorts, what filters) are the model's
+const RENDER = { name: nameCell, number: numberText };
+
+function linesTable(source) {
+  const options = linesTableOptions(source);
+  return dataTable({
+    ...options,
+    columns: options.columns.map((column) => ({ ...column, render: RENDER[column.key] ?? column.show })),
   });
+}
+
+function formSection(source) {
+  const unmapped = source.rows.filter((row) => row.unmapped);
+  const mapped = source.rows.length - unmapped.length;
   return el("section", { class: "review-source" },
-    el("h2", {}, sourceTitle(source)),
-    quiet(sourceMeta(source)),
-    el("p", { class: "quiet" }, t("review.source.id"), " ", el("code", {}, source.source_id)),
-    table.element);
+    // names the form (lab, date): data, blurred with the record under the privacy blur
+    el("h2", { class: "private" }, formHeading(source)),
+    el("p", { class: "review-stamp" }, stamp(formStamp(source))),
+    el("p", {}, formIntro(source)),
+    el("p", {}, originalText(source)),
+    el("h3", {}, t("review.check.title")),
+    el("p", { class: "review-check" }, t("review.check.how")),
+    linesTable(source).element,
+    unmapped.length > 0 && el("div", { class: "review-step" },
+      el("h3", {}, t("review.unmapped.title")),
+      el("p", {}, t("review.unmapped.how")),
+      ...unmapped.map((row) => sayThis(mapPhrase(source, row), { copy: false }))),
+    mapped > 0 && el("div", { class: "review-step" },
+      el("h3", {}, t("review.match.title")),
+      el("p", {}, t(unmapped.length ? "review.match.how_partial" : "review.match.how")),
+      sayThis(approvePhrase(source))),
+    el("div", { class: "review-step" },
+      el("h3", {}, t("review.mismatch.title")),
+      el("p", {}, t("review.mismatch.how"))),
+    el("details", { class: "review-tech" },
+      el("summary", {}, t("review.tech.title")),
+      el("p", {}, t("review.tech.id"), " ", el("code", {}, source.source_id)),
+      source.channel && el("p", {}, t("review.tech.channel"), " ", el("code", {}, source.channel)),
+      el("p", {}, t("review.tech.tools"))));
 }
 
 export async function render(view) {
@@ -54,11 +102,17 @@ export async function render(view) {
     return;
   }
   view.replaceChildren(el("div", { class: "review" },
-    el("p", { class: "labs-pending" }, statusPill("pending"), " ", tn("review.summary", { n: data.total })),
-    quiet(t("review.note")),
-    quiet(t("review.read_only")),
+    el("p", { class: "review-summary" }, summaryText(data)),
     data.alarming > 0 && el("p", { class: "review-alarming", role: "alert" },
-      tn("review.alarming", { n: data.alarming }), " ",
+      t(data.alarming === 1 ? "review.alarming_one" : "review.alarming", { n: data.alarming }), " ",
       el("a", { href: "#/overview" }, t("review.alarming_link"))),
-    ...data.sources.map(sourceSection)));
+    el("section", { class: "review-what" },
+      el("h2", {}, t("review.what.title")),
+      el("p", {}, t("review.what.body")),
+      el("p", {}, t("review.what.read_only")),
+      el("ol", {},
+        el("li", {}, t("review.what.step1")),
+        el("li", {}, t("review.what.step2")),
+        el("li", {}, t("review.what.step3")))),
+    ...data.sources.map(formSection)));
 }

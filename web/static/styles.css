@@ -2298,16 +2298,131 @@ details > summary:hover {
   }
 }
 
-/* the review queue (#58): one section per staging, every row pending */
+/* ==== STAMPS (◌ ● ◉) AND THE PLAIN-LANGUAGE REVIEW PAGE — roadmap PR 5 and PR 6 ===============
+   One block, kept apart from the rest: other changes edit this file too.
+   A stamp is its word first, then its shape; colour never carries it. The word stays readable under
+   the privacy blur, its date and source (.stamp-detail) are blurred. */
+/* inline, so a long sentence wraps like text under its shape, not as two columns */
+.stamp {
+  font-family: system-ui, sans-serif;
+  font-size: max(1em, 0.875rem);
+  font-style: normal;
+  color: var(--fg);
+}
+
+.stamp-mark {
+  width: 1em;
+  height: 1em;
+  margin-inline-end: 0.375em;
+  vertical-align: -0.125em;
+}
+
+/* the pencil is graphite: grey, dotted, and still says its word */
+.stamp[data-stamp="read"] .stamp-mark {
+  color: var(--pending);
+}
+
+.stamp-word {
+  font-weight: 600;
+}
+
+/* the drawer's chain: oldest first, joined by a thin line */
+.stamp-chain {
+  margin: 0.25rem 0 0.5rem;
+  padding: 0;
+  list-style: none;
+}
+
+.stamp-chain li {
+  position: relative;
+  padding-block: 0.25rem;
+}
+
+.stamp-chain li + li::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: calc(0.5em - 0.5px);
+  bottom: calc(100% - 0.5rem);
+  height: 0.5rem;
+  border-inline-start: 1px solid var(--border);
+}
+
+body.privacy-blur :is(main .view, .obs-body) :is(.stamp-chain li, p.review-stamp, .stamp svg.stamp-mark) {
+  filter: none;
+}
+
+body.privacy-blur :is(main .view, .obs-body) .stamp .stamp-detail {
+  filter: blur(0.35rem);
+}
+
+/* the review page: one section per form, every number in plain type (the ◌ says it isn't a fact) */
 .review p {
   margin: 0 0 0.5rem;
 }
 
-.review-source {
-  margin-top: 1.5rem;
+.review-summary {
+  font-size: 1.125rem;
+  font-weight: 600;
 }
 
-.review-source code {
+.review-what {
+  max-width: 44rem;
+  padding-block: 0.25rem 0.75rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.review-what ol {
+  margin: 0;
+  padding-inline-start: 1.5rem;
+}
+
+.review-what li {
+  margin-block: 0.25rem;
+}
+
+.review-source {
+  margin-top: 2rem;
+}
+
+.review-source h3 {
+  margin: 1.25rem 0 0.25rem;
+  font-size: 1rem;
+}
+
+.review-step {
+  max-width: 44rem;
+}
+
+.review-say {
+  margin-block: 0.5rem 0.75rem;
+}
+
+.review-say-text {
+  margin: 0 0 0.5rem;
+  padding: 0.5rem 0.75rem;
+  border-inline-start: 2px solid var(--fg);
+  background: var(--surface);
+  font-size: 1rem;
+}
+
+/* every line is pending (for screen readers): drawn in plain type, without the hatching of other
+   pages' pending rows; the ◌ stamp above the table says it */
+.review tr[data-pending] td {
+  background: none;
+  color: var(--fg);
+  font-style: normal;
+}
+
+.review-copy-status {
+  color: var(--muted);
+}
+
+.review-tech {
+  margin-top: 1rem;
+  color: var(--muted);
+}
+
+.review-tech code {
   overflow-wrap: anywhere;
 }
 
@@ -2316,6 +2431,18 @@ details > summary:hover {
   padding-inline-start: 0.5rem;
   font-weight: 600;
 }
+
+/* under the blur: the page's own explanations stay readable; what names a form (lab, date) does not
+   (its heading is .private) */
+body.privacy-blur main .view :is(.review-what *, .review-step > h3, .review-step > p, .review-check, p.review-copy) {
+  filter: none;
+}
+
+body.privacy-blur main .view .review-say-text {
+  filter: blur(0.35rem);
+  user-select: none;
+}
+/* ==== end of STAMPS AND REVIEW ================================================================== */
 
 /* the doctor-visit report (#60): a sheet of paper on screen, one A4 page (two at most) in print */
 .report-controls {
