@@ -21,6 +21,31 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   is ink with its ✕ on a grey meter, the privacy and "worth checking" blocks are neutral, and the
   wallet card's red cross is now a black band with the words. The visit sheet stays white in the
   dark theme. A mark ("pencil to ink") in the menu and, for the first time, a favicon.
+- Browser UI: the home page says less. In order, and each block only when it has something to
+  say: critical values, a missing date of birth or sex, allergies (always: "none known" is worth
+  knowing too), one line per form awaiting review ("Demo Lab · date · values read by the machine:
+  2", at most five, no numbers), what is still open (out-of-range values one line each, with how
+  long they have been out; an overdue screening or a long-unchecked marker; once per doctor visit
+  that followed them, the question whether they were shown there), home blood pressure, and one
+  line on what the critical-value rules checked in the last 30 days and what they never check
+  (blood pressure, the watch, food). The count is now "Out of range: 3 of 9 markers that have a
+  range on their form" instead of "6 of 24 recorded markers in range"; both numbers count only
+  markers whose form gives a range (a critical value without one is in the critical block). The profile card,
+  diagnoses, medications, habits, the heart-rate, HRV, sleep and weight tiles, the events table
+  and the sections that only said zero are gone from it. On the demo the page went from 2151 px
+  to one 900 px screen at 1440 px wide, and is 1311 px on a 375 × 812 phone. Screenings due with
+  no record of being done stay, folded into one line with their count. `/api/v1/overview` drops
+  `tiles`, `events`, `diagnoses`, `medications`, `habits` and the pending rows, and takes `?tz=`
+  like the Vitals page; a zone the server doesn't know is no error there (the page with the
+  critical values must answer): the database's zone is used and the blood-pressure block says so. The menu's "For the doctor" group (visit report, emergency) now
+  comes right after Today; the "Tools" group is gone.
+
+### Fixed
+- Browser UI: the home page showed home blood pressure as a plain 7-day mean (135/84 on the demo)
+  while the Vitals page showed 134/83 by the ESH protocol (first day left out, morning and evening
+  readings only), against the 135/85 threshold. The home page now shows the Vitals page's own
+  figure: the newest diary from `web/vitals.py` (`latest_diary`), with its dates and the
+  threshold, and no figure at all for a diary that did not follow the protocol.
 - Labs pages: the form's ruler and a row of numbers. The marker table's sparkline is replaced by
   the latest approved values as numbers, oldest first, with the month and year of the first and
   the last at the edges, the latest in bold and ┊ before a value that came more than 9 months

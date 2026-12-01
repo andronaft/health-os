@@ -8,11 +8,8 @@ import {
 } from "../web/static/components.js";
 import { PAGES, parseRoute } from "../web/static/pages.js";
 import {
-  allergyText, coverageLines, diagnosisText, eventDetails, habitText, kindWord, lastPanelText,
-  markerHref, medicationText,
-  pendingName, pendingNote, profileLine, profileProblems, readoutAt, sparklineOption, staleText,
-  tileEmptyLines, tileHeadline, tileNote,
-  outNote,
+  allergyText, coverageLines, markerHref, outNote, pencilLine, pencilShown, pendingName, pendingNote, pressureView,
+  profileProblems, receiptLine, staleText, todayBlocks, visitQuestions,
 } from "../web/static/pages/overview-model.js";
 import {
   baselineText, cellText, detailOption, filterMarkers, historyText, isOutOfRange, pointText,
@@ -61,15 +58,18 @@ test("values, ranges and dates as a page shows them", () => {
   assert.equal(formatDate(null), "");
 });
 
-test("the coverage line counts what it can see and never reassures", () => {
-  const all = coverageLines({ recorded: 5, in_range: 5, out_of_range: 0, no_range: 0 });
-  assert.equal(all.sentence, "5 of 5 recorded markers in range");
-  const some = coverageLines({ recorded: 12, in_range: 6, out_of_range: 3, no_range: 3 });
-  assert.equal(some.sentence, "6 of 12 recorded markers in range");
-  assert.deepEqual(some.rest, ["3 out of range", "3 with no range to compare with"]);
-  assert.equal(coverageLines({ recorded: 0, in_range: 0, out_of_range: 0, no_range: 0 }).sentence,
+test("the count is among the markers a form gives a range for, and never reassures", () => {
+  const some = coverageLines({ recorded: 24, with_range: 9, in_range: 6, out_of_range: 3, no_range: 15 });
+  assert.equal(some.sentence, "Out of range: 3 of 9 markers that have a range on their form");
+  assert.deepEqual(some.rest, ["15 more have no range to compare with"]);
+  const none = coverageLines({ recorded: 5, with_range: 5, in_range: 5, out_of_range: 0, no_range: 0 });
+  assert.equal(none.sentence, "Out of range: 0 of 5 markers that have a range on their form");
+  assert.deepEqual(none.rest, []);
+  // a critical value with no range on its form: in the critical block, not in "N of M with a range"
+  assert.match(coverageLines({ recorded: 1, with_range: 0, in_range: 0, out_of_range: 0, no_range: 1 }).sentence, /None of the 1/);
+  assert.equal(coverageLines({ recorded: 0, with_range: 0, in_range: 0, out_of_range: 0, no_range: 0 }).sentence,
     "No markers recorded yet.");
-  for (const text of [all.sentence, ...some.rest, t("overview.coverage.note"), t("overview.out.none", { n: 3 })]) {
+  for (const text of [some.sentence, none.sentence, ...some.rest, receiptLine({ checked: 0 }, 30)]) {
     assert.doesNotMatch(text.toLowerCase(), /everything|all normal|healthy|no problems/);
   }
 });
@@ -85,35 +85,9 @@ test("a missing date of birth or sex says what that breaks", () => {
   }
 });
 
-test("the profile line leaves out what isn't known", () => {
-  assert.equal(profileLine({ age: 41, sex: "female", blood_type: "A", rh_factor: "+", height_cm: 168 }),
-    "41 yr · female · blood type A+ · 168 cm");
-  assert.equal(profileLine({ age: null, sex: null, blood_type: null, rh_factor: null, height_cm: null }), "");
-  assert.equal(profileLine({ age: 0, sex: "other", blood_type: "B", rh_factor: "positive", height_cm: null }),
-    "0 yr · other · blood type B positive");
-});
-
-test("the user's records read as in get_health_summary, with their doubts", () => {
+test("an allergy keeps its doubt; an unrecognized pending value keeps its wording", () => {
   assert.equal(allergyText({ allergen: "sample", reaction: "rash", verified: true }), "sample — rash");
   assert.match(allergyText({ allergen: "sample", reaction: null, verified: false }), /unverified/);
-  assert.equal(diagnosisText({ diagnosis_name: "Sample", icd10_code: "X1", verification_status: "confirmed" }),
-    "Sample [X1]");
-  assert.match(diagnosisText({ diagnosis_name: "Sample", icd10_code: null, verification_status: "suspected" }),
-    /suspected, not certain/);
-  assert.match(diagnosisText({ diagnosis_name: "Sample", icd10_code: null, verification_status: null }),
-    /not certain/);
-  assert.equal(medicationText({ medication_name: "Sample", dose_amount: 2000, dose_unit: "IU", times_per_day: 1, product_type: "supplement" }),
-    "Sample 2000 IU ×1/day (supplement)");
-  assert.equal(medicationText({ medication_name: "Sample", dose_amount: null, dose_unit: null, times_per_day: null, product_type: "prescription" }),
-    "Sample");
-  assert.equal(habitText({ habit_type: "smoking", status: "former", frequency: null, start_date: "2001-01-01", end_date: "2002-02-02" }),
-    "smoking — former, since 2001-01-01, until 2002-02-02");
-});
-
-test("an unreviewed panel and unrecognized values say so", () => {
-  assert.match(lastPanelText({ last_panel: "2026-11-01", last_panel_pending: true }), /2026-11-01.*awaiting review/);
-  assert.doesNotMatch(lastPanelText({ last_panel: "2026-11-01", last_panel_pending: false }), /awaiting/);
-  assert.match(lastPanelText({ last_panel: null }), /none in the system/);
   assert.match(pendingNote({ critical: true }), /Critical/);
   assert.match(pendingNote({ unverifiable: true }), /critical check impossible/);
   assert.match(pendingNote({ unmapped: true }), /not checked for critical values/);
@@ -122,54 +96,119 @@ test("an unreviewed panel and unrecognized values say so", () => {
   assert.equal(pendingName({ unmapped: false, raw_name: "ldl", name: "LDL" }), "LDL");
 });
 
-test("old checks say when, and an unknown event kind still shows", () => {
+test("old checks say when", () => {
   assert.equal(staleText({ name: "Sample", last: "2024-01-02T00:00:00+00:00", months: 34 }),
     "Sample: last on 2024-01-02, about 34 months ago");
   assert.equal(staleText({ name: "Sample", last: null, months: null }), "Sample: never measured in the system");
-  assert.equal(kindWord("panel"), "Lab panel");
-  assert.equal(kindWord("something_new"), "something_new");
 });
 
-const bp = {
-  average_days: 7,
-  readings: 7,
-  unit: "mmHg",
-  values: [{ value: 133.3 }, { value: 84.6 }],
-  series: [
-    { name: "Upper", points: [{ at: "2026-11-01T08:00:00+00:00", value: 130.4 }, { at: "2026-11-03T08:00:00+00:00", value: 133.3 }] },
-    { name: "Lower", points: [{ at: "2026-11-01T08:00:00+00:00", value: 80.2 }, { at: "2026-11-03T08:00:00+00:00", value: 84.6 }] },
-  ],
+// the overview's payload, as /api/v1/overview sends it on a quiet day
+const today = (over = {}) => ({
+  profile: { missing: [] },
+  allergies: [],
+  coverage: { recorded: 0, in_range: 0, out_of_range: 0, no_range: 0 },
+  blood_pressure: { unit: "mmHg", readings: 0, pending_values: 0, diary: null, min_days: 3, threshold: { systolic: 135, diastolic: 85 } },
+  receipt: { checked: 0, panels: 0, fired: 0 },
+  ...over,
+  attention: {
+    critical: [],
+    pending: { total: 0, sources: [] },
+    out_of_range: [],
+    screening: { available: true, overdue: [], no_record: [] },
+    not_checked: { months: 12, watched: 6, rows: [] },
+    ...over.attention,
+  },
+});
+
+test("Today: critical first, always; a block with nothing in it is left out, not shown as zero", () => {
+  assert.deepEqual(todayBlocks(today()), ["allergies", "counts", "receipt"]);
+  const critical = { id: "x", name: "Sample", value: 7, unit: "mmol/L", status: "critical" };
+  const blocks = todayBlocks(today({
+    profile: { missing: ["sex"] },
+    blood_pressure: { ...today().blood_pressure, readings: 4 },
+    attention: {
+      critical: [critical],
+      pending: { total: 2, sources: [{ total: 2 }] },
+      out_of_range: [{ name: "Sample", status: "high" }],
+    },
+  }));
+  assert.deepEqual(blocks, ["critical", "profile", "allergies", "pencil", "open", "pressure", "receipt"]);
+  // with an open block the count is its first line, so it isn't said twice
+  assert.ok(!blocks.includes("counts"));
+  // a pending critical value is first too, ahead of the pencil block it also belongs to
+  const pendingOnly = today({ attention: { critical: [{ ...critical, pending: true }], pending: { total: 1, sources: [{ total: 1 }] } } });
+  assert.deepEqual(todayBlocks(pendingOnly).slice(0, 3), ["critical", "allergies", "pencil"]);
+  // an overdue screening or an old check alone still opens the open block
+  const overdue = today({ attention: { screening: { available: true, overdue: [{ code: "x" }], no_record: [] } } });
+  assert.ok(todayBlocks(overdue).includes("open"));
+  // so does a screening due and never recorded: the home page is the only place that lists them
+  const due = today({ attention: { screening: { available: true, overdue: [], no_record: [{ code: "x" }] } } });
+  assert.ok(todayBlocks(due).includes("open"));
+});
+
+// a diary as web/vitals.py's summarize_diary sends it: the Vitals page reads the very same object
+const homeDiary = {
+  first_day: "2026-11-24", last_day: "2026-11-30", days: 7, timing: "recorded", followed: true, counted_days: 6,
+  mean: {
+    systolic: 133.5, diastolic: 83.0, n: 24, from_day: "2026-11-25",
+    morning: { systolic: 135.5, diastolic: 85.8 }, evening: { systolic: 131.5, diastolic: 80.3 },
+  },
 };
 
-test("a blood pressure tile reads in whole mmHg and names its average", () => {
-  assert.equal(tileHeadline(bp), "133/85");
-  assert.equal(tileNote(bp), "7-day average, 7 readings");
-  assert.equal(readoutAt(bp, Date.parse("2026-11-01T09:00:00Z")), "2026-11-01: 130/80 mmHg");
-  assert.equal(readoutAt(bp, Date.parse("2026-11-05T09:00:00Z")), "2026-11-03: 133/85 mmHg");
+test("home blood pressure on Today is the Vitals page's figure, not a plain mean", () => {
+  const bp = { unit: "mmHg", readings: 69, pending_values: 0, diary: homeDiary, min_days: 3, threshold: { systolic: 135, diastolic: 85 } };
+  const view = pressureView(bp);
+  // the same number, by the same rounding, as the Vitals page's diary card
+  assert.equal(view.figure, `${diaryView(homeDiary, { readings_per_session: 2, min_days: 3, max_days: 7 }).mean} mmHg`);
+  assert.equal(view.figure, "134/83 mmHg");
+  assert.equal(view.lines[0], "ESH home protocol: mean of 24 readings, diary 2026-11-24 – 2026-11-30, first day left out.");
+  assert.equal(view.threshold, "Home threshold (ESH): 135/85 mmHg");
+  assert.equal(view.lines.length, 1);
+  // a zone the server didn't know: the figure is still there, and says which zone it was read in
+  const fallback = pressureView({ ...bp, tz: "UTC", unknown_tz: "Etc/Unknown" });
+  assert.equal(fallback.figure, "134/83 mmHg");
+  assert.equal(fallback.lines[1], "Your browser's time zone (Etc/Unknown) is unknown to this server, so days and mornings were read in UTC.");
 });
 
-test("a single-value tile keeps its decimals; an empty one says when there last was a value", () => {
-  const weight = { average_days: null, unit: "kg", values: [{ value: 68.45 }], series: [{ points: [{ at: "2026-11-01", value: 68.45 }] }] };
-  assert.equal(tileHeadline(weight), "68.45");
-  assert.equal(tileNote(weight), "Latest value");
-  assert.deepEqual(tileEmptyLines({ last_recorded: null }, 30), ["No values in the last 30 days."]);
-  assert.deepEqual(
-    tileEmptyLines({ last_recorded: { values: [72], unit: "bpm", at: "2025-03-01T00:00:00+00:00" } }, 30),
-    ["No values in the last 30 days.", "Last recorded: 72 bpm on 2025-03-01."]);
+test("a diary off the protocol, or without times, has no figure on Today; no readings, no block", () => {
+  const base = { unit: "mmHg", readings: 10, min_days: 3, threshold: { systolic: 135, diastolic: 85 } };
+  const off = pressureView({ ...base, diary: { ...homeDiary, followed: false, counted_days: 2, mean: null } });
+  assert.equal(off.figure, null);
+  assert.match(off.lines[0], /did not follow the ESH home protocol: 2 counted days, at least 3 needed/);
+  const untimed = pressureView({ ...base, diary: { ...homeDiary, timing: "unrecorded", followed: null, mean: { systolic: 140, diastolic: 90, n: 8 } } });
+  assert.equal(untimed.figure, null); // any plain mean stays on Vitals, labelled as one
+  assert.match(untimed.lines[0], /no times of day/);
+  assert.doesNotMatch(untimed.lines[0], /plain mean/); // Vitals has one only for complete readings after day one
+  assert.equal(pressureView({ ...base, diary: null }).figure, null);
+  assert.equal(pressureView({ ...base, readings: 0, diary: null }), null);
+  assert.equal(pressureView(null), null);
 });
 
-test("a sparkline spans the whole window, and sparse data gets dots", () => {
-  const window = { from: "2026-10-05T00:00:00+00:00", to: "2026-11-04T00:00:00+00:00" };
-  const option = sparklineOption(bp, window);
-  assert.equal(option.xAxis.min, Date.parse(window.from));
-  assert.equal(option.xAxis.max, Date.parse(window.to));
-  assert.equal(option.series.length, 2);
-  assert.deepEqual(option.series[0].data.map((point) => point.symbol), ["circle", "circle"]);
-  assert.equal(option.series[0].data[1].value[1], 133.3);
-  const points = Array.from({ length: 14 }, (_, i) => ({ at: `2026-10-${10 + i}T08:00:00+00:00`, value: i }));
-  const symbols = sparklineOption({ series: [{ name: "x", points }] }, window).series[0].data.map((point) => point.symbol);
-  assert.equal(symbols.filter((symbol) => symbol === "circle").length, 1);
-  assert.equal(symbols.at(-1), "circle");
+test("a form awaiting review is one line, and a doctor visit after a value is asked once", () => {
+  assert.equal(pencilLine({ facility: "Sample Lab", panel_date: "2026-11-27", staged_at: "2026-11-30T10:00:00+00:00", total: 2 }),
+    "Sample Lab · 2026-11-27 · values read by the machine: 2");
+  assert.equal(pencilLine({ facility: null, document: null, panel_date: null, staged_at: "2026-11-30T10:00:00+00:00", total: 1 }),
+    "source not named · 2026-11-30 · values read by the machine: 1");
+  const rows = [
+    { name: "A", visit_after: "2026-10-24T00:00:00+00:00" },
+    { name: "B", visit_after: "2026-10-24T00:00:00+00:00" },
+    { name: "C", visit_after: null },
+  ];
+  assert.deepEqual(visitQuestions(rows), ["A doctor visit followed on 2026-10-24. Did you show these there: A, B?"]);
+  assert.deepEqual(visitQuestions([rows[0]]), ["A doctor visit followed on 2026-10-24. Did you show A there?"]);
+  assert.deepEqual(visitQuestions([rows[2]]), []);
+  // many separately logged values would bury the page: five forms, then a count
+  const sources = Array.from({ length: 7 }, (_, i) => ({ source_id: String(i), total: 1 }));
+  assert.deepEqual(pencilShown(sources).shown.map((source) => source.source_id), ["0", "1", "2", "3", "4"]);
+  assert.equal(pencilShown(sources).more, 2);
+  assert.equal(pencilShown(sources.slice(0, 2)).more, 0);
+});
+
+test("the receipt says what the critical rules checked, and what they never check", () => {
+  assert.equal(receiptLine({ checked: 6, panels: 1, fired: 0 }, 30),
+    "Lab values checked against the critical thresholds in the last 30 days: 6 (lab panels: 1); flagged critical: 0. "
+    + "Blood pressure, the watch and food have no critical rules here. Only what was entered is seen.");
+  assert.match(receiptLine({ checked: 0, panels: 0, fired: 0 }, 30), /^In the last 30 days no lab value with a critical threshold was entered\./);
 });
 
 test("a missing or unrecognised status never passes as in range", () => {
@@ -709,20 +748,6 @@ test("a small chart's axis spans at least 5% of the values, so a tiny change sta
   assert.deepEqual(chartRange([0, 0]), [0, 0]); // nothing to scale: flat, on the middle line
   assert.equal(chartRange([]), null);
   assert.deepEqual(chartRange([NaN, 5, 5]).map((n) => Math.round(n * 1000) / 1000), [4.875, 5.125]);
-  // the weight tile from the demo: 68.35 → 68.4 kg was drawn as a line across the whole height
-  const tile = { series: [{ name: "Weight", points: [{ at: "2026-11-11", value: 68.35 }, { at: "2026-11-18", value: 68.4 }] }] };
-  const { yAxis } = sparklineOption(tile, { from: "2026-10-19", to: "2026-11-18" });
-  assert.ok(yAxis.max - yAxis.min > 3);
-});
-
-test("a lab panel in the events says its size and what is out of range", () => {
-  assert.equal(eventDetails({ kind: "panel", title: null, values: 6, out_of_range: 2, pending: false }), "6 values, 2 out of range");
-  assert.equal(eventDetails({ kind: "panel", title: null, values: 6, out_of_range: 0, pending: false }), "6 values");
-  // under review: its size only; "out of range" of unreviewed values would read as a fact
-  assert.equal(eventDetails({ kind: "panel", title: null, values: 2, out_of_range: 1, pending: true }), "2 values");
-  assert.equal(eventDetails({ kind: "panel", title: "Lipid panel", values: 4, out_of_range: 1 }), "Lipid panel");
-  assert.equal(eventDetails({ kind: "diagnosis", title: "Hypercholesterolemia", values: null }), "Hypercholesterolemia");
-  assert.equal(eventDetails({ kind: "visit", title: null }), "");
 });
 
 test("only a lab marker's name links to its Labs page", () => {
@@ -738,9 +763,11 @@ test("a value given only as a limit says why the critical check is impossible", 
 });
 
 test("an out-of-range row says how long it has been out of range and if a newer value waits", () => {
-  assert.equal(outNote({ streak: 3, since: "2024-12-01", newer_pending: false }), `Out of range 3 times in a row, since ${formatDate("2024-12-01")}`);
+  assert.equal(outNote({ streak: 3, since: "2024-12-01", newer_pending: false }), `out of range 3 times in a row since ${formatDate("2024-12-01")}`);
   assert.equal(outNote({ streak: 1, since: "2026-01-01", newer_pending: false }), "");
-  assert.equal(outNote({ streak: 1, since: "2026-01-01", newer_pending: true }), "A newer value is under review");
+  assert.equal(outNote({ streak: 1, since: "2026-01-01", newer_pending: true }), "a newer value is under review");
+  assert.equal(outNote({ streak: 2, since: "2026-01-01", newer_pending: true }),
+    `out of range 2 times in a row since ${formatDate("2026-01-01")}, a newer value is under review`);
   assert.equal(outNote({ streak: null, since: null, newer_pending: false }), ""); // a vital: no run
 });
 

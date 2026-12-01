@@ -200,9 +200,10 @@ def test_the_pages_send_the_ids_the_drawer_opens(conn, user_id, get):
     detail = get("labs/glucose")
     assert [p["id"] for p in detail["points"]] == [glucose]
     assert [p["id"] for p in detail["pending"]] == [_id(conn, pending["panel_id"], "Glucose")]
+    # the home page names the form, not its values: they open from the review queue
     overview = get("overview")
-    assert {r["id"] for r in overview["attention"]["pending"]["rows"]} == {
-        _id(conn, pending["panel_id"], "Glucose")}
+    assert [s["source_id"] for s in overview["attention"]["pending"]["sources"]] == [
+        pending["source_id"]]
 
 
 def test_a_later_approval_of_the_source_does_not_redate_an_approved_row(conn, user_id, get):
