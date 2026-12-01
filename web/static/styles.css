@@ -3474,3 +3474,138 @@ body.privacy-blur :is(main .view, .obs-body) :is(p, li, td, pre, textarea, .char
     print-color-adjust: exact;
   }
 }
+
+/* ==== The doctor's sheet on paper (design PR 4 «Аркуш, якому вірять на папері») ==============
+   Additions to and overrides of the doctor-visit report block above, kept in one block of their own.
+   Black-and-white first: a status is a shape and a word (↑ ↓ ‼), the critical row has an ink frame,
+   the charts are ink and grey, and the colour on screen only repeats what the word says. */
+.report-name {
+  margin: 0.25rem 0;
+  font-size: 1rem;
+}
+
+/* a line to write the name on by hand */
+.report-blank {
+  display: inline-block;
+  width: min(22rem, 60%);
+  height: 1em;
+  border-bottom: 1px solid var(--fg);
+  vertical-align: baseline;
+}
+
+.report-name-controls {
+  display: flex;
+  flex-basis: 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+}
+
+.report-name-controls p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.report-name-controls input[hidden] {
+  display: none;
+}
+
+.report-table .report-status {
+  white-space: nowrap;
+}
+
+.report-source {
+  font-size: 0.8rem;
+}
+
+.report-table tr[data-status="critical"] > * {
+  border-top: 2px solid var(--fg);
+  border-bottom: 2px solid var(--fg);
+}
+
+.report-table tr[data-status="critical"] > :first-child {
+  border-left: 2px solid var(--fg);
+}
+
+.report-table tr[data-status="critical"] > :last-child {
+  border-right: 2px solid var(--fg);
+}
+
+.report-bp-mean {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ruled room to write on: the doctor's notes, and the patient's words when none were typed */
+.report-ruled {
+  height: 4.8em;
+  background: linear-gradient(to bottom, transparent calc(1.6em - 1px), var(--control-border) 0) 0 0 / 100% 1.6em;
+}
+
+.report-legend {
+  margin-top: 0.5rem;
+  padding-top: 0.35rem;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.report-sheet .report-legend p {
+  margin: 0 0 0.2rem;
+}
+
+.report-legend .report-pending {
+  color: var(--fg);
+}
+
+.report-mark {
+  font-family: "Apple Symbols", "Segoe UI Symbol", "DejaVu Sans", sans-serif;
+  font-size: 1.3em;
+  line-height: 1;
+}
+
+.report-chart .band {
+  fill: var(--muted);
+  fill-opacity: 0.12;
+}
+
+.report-chart polyline {
+  stroke: var(--fg);
+}
+
+.report-chart circle {
+  fill: var(--fg);
+}
+
+/* out of range: a hollow ring, which a grey copy keeps */
+.report-chart circle.out {
+  fill: #fff;
+  stroke: var(--fg);
+  stroke-width: 1.5;
+}
+
+@media print {
+  .report-sheet .report-status {
+    color: inherit !important;
+  }
+
+  .report-ruled,
+  .report-blank {
+    print-color-adjust: exact;
+  }
+
+  .report-bp,
+  .report-visit-notes,
+  .report-legend {
+    break-inside: avoid;
+  }
+
+  .report-sheet .report-questions-print[data-empty="true"] {
+    height: 3.2em;
+  }
+
+  /* the repeated footer is paper too: white, not the app's surface */
+  .report-sheet .report-footer {
+    background: #fff;
+  }
+}

@@ -194,7 +194,7 @@ def get_open_results(days: int = MAX_DAYS) -> str:
         if not uid:
             return _no_user_error()
         out = q.open_results(conn, uid, days)
-    rows = [{k: v for k, v in r.items() if k != "newer_pending"}
+    rows = [{k: v for k, v in r.items() if k not in ("newer_pending", "id")}
             | {"newer_result_awaiting_review": r["newer_pending"]} for r in out["open"]]
     return json.dumps({
         "open": rows,

@@ -103,6 +103,43 @@ const EN = {
   "changes.diagnoses": "Diagnoses recorded",
   "changes.none_else": "No medication or diagnosis changes are recorded since {date}.",
 
+  "name.label": "Name",
+  "terms.quote": "“{text}”",
+  "terms.as_entered": "Words in “quotes” are as the patient wrote them in the record, not translated.",
+  "terms.method_diag": "A diagnosis whose name matches its ICD-10 code is given the code's title.",
+  "terms.method_meds": "Medicines are named by their active substance.",
+  "out.col.source": "Source",
+  "source.confirmed": "confirmed",
+  "source.form": "{lab}, form of {date}",
+  "source.lab": "{lab}",
+  "source.document": "{document}",
+  "source.manual": "entered by hand",
+  "source.read": "read from a form",
+  "source.unknown": "source not recorded",
+  "source.legend": "● confirmed: approved by the patient in the record. Every value on this sheet is.",
+  "pending.line_one": "◌ {n} value from {dates} is not yet confirmed by the patient: it is not on this sheet.",
+  "pending.line_other": "◌ {n} values from {dates} are not yet confirmed by the patient: they are not on this sheet.",
+  "pending.more": "{dates} and earlier",
+  "mark.low": "↓",
+  "mark.high": "↑",
+  "mark.critical": "‼",
+
+  "bp.title": "Home blood pressure (ESH protocol)",
+  "bp.mean_one": "{sys}/{dia} {unit}: mean of {n} morning and evening reading, {from} – {to}; the first day of the diary ({first}) left out.",
+  "bp.mean_other": "{sys}/{dia} {unit}: mean of {n} morning and evening readings, {from} – {to}; the first day of the diary ({first}) left out.",
+  "bp.above": "↑ At or above the home threshold of {limit} {unit}.",
+  "bp.below": "Below the home threshold of {limit} {unit}.",
+  "bp.not_followed": "Latest home diary, {from} – {to}: the protocol needs {min} complete days (2 readings in the morning and 2 in the evening) after the first day; this one has {n}. No mean is given.",
+  "bp.plain_one": "{sys}/{dia} {unit}: plain mean of {n} value without a time of day, {from} – {to}. Not a protocol check.",
+  "bp.plain_other": "{sys}/{dia} {unit}: plain mean of {n} values without a time of day, {from} – {to}. Not a protocol check.",
+  "bp.plain_none": "Latest home diary, {from} – {to}: values without a time of day, on its first day only. No mean is given.",
+  "bp.none": "No home blood pressure diary on record.",
+  "bp.pending_one": "{n} blood pressure value awaits the patient's review and is not included.",
+  "bp.pending_other": "{n} blood pressure values await the patient's review and are not included.",
+  "bp.source": "Protocol: ESH 2021 position paper on home blood pressure monitoring (Parati et al., J Hypertens 2021;39:1742–1767).",
+
+  "notes.title": "Notes from the visit",
+
   "questions.title": "My questions for the doctor",
   "questions.placeholder": "Type your questions here. They stay in this browser and are printed with the report.",
 
@@ -205,7 +242,7 @@ const UK = {
   "changes.source.visit": "останній записаний візит",
   "changes.source.default": "останні шість місяців; візитів не записано",
   "changes.source.chosen": "дату обрав пацієнт",
-  "changes.inclusive": "Включно з {date}.",
+  "changes.inclusive": "Сам день {date} включено.",
   "changes.results": "Лабораторні результати з того часу",
   "changes.results.none": "Підтверджених лабораторних результатів з {date} немає.",
   "changes.before": "раніше: {value}, {date}",
@@ -216,6 +253,51 @@ const UK = {
   "changes.meds_stopped": "Припинені ліки",
   "changes.diagnoses": "Записані діагнози",
   "changes.none_else": "Змін у ліках чи діагнозах з {date} не записано.",
+
+  "name.label": "Ім'я",
+  "terms.quote": "«{text}»",
+  "terms.as_entered": "Слова в «лапках» — так, як пацієнт записав їх у записах, без перекладу.",
+  "terms.method_diag": "Діагноз, назва якого відповідає коду МКХ-10, подано назвою цього коду.",
+  "terms.method_meds": "Ліки названо за діючою речовиною.",
+  "out.col.source": "Джерело",
+  "source.confirmed": "підтверджено",
+  "source.form": "{lab}, бланк від {date}",
+  "source.lab": "{lab}",
+  "source.document": "{document}",
+  "source.manual": "внесено вручну",
+  "source.read": "прочитано з бланка",
+  "source.unknown": "джерело не записано",
+  "source.legend": "● підтверджено: пацієнт затвердив значення у своїх записах; так підтверджено кожне значення на цьому аркуші.",
+  "pending.line_one": "◌ {n} значення від {dates} пацієнт ще не підтвердив: на цьому аркуші його немає.",
+  "pending.line_few": "◌ {n} значення від {dates} пацієнт ще не підтвердив: на цьому аркуші їх немає.",
+  "pending.line_many": "◌ {n} значень від {dates} пацієнт ще не підтвердив: на цьому аркуші їх немає.",
+  "pending.line_other": "◌ {n} значення від {dates} пацієнт ще не підтвердив: на цьому аркуші їх немає.",
+  "pending.more": "{dates} і раніше",
+  "mark.low": "↓",
+  "mark.high": "↑",
+  "mark.critical": "‼",
+
+  "bp.title": "Домашній тиск (протокол ESH)",
+  "bp.mean_one": "{sys}/{dia} {unit}: середнє {n} ранкового й вечірнього вимірювання, {from} – {to}; перший день щоденника ({first}) відкинуто.",
+  "bp.mean_few": "{sys}/{dia} {unit}: середнє {n} ранкових і вечірніх вимірювань, {from} – {to}; перший день щоденника ({first}) відкинуто.",
+  "bp.mean_many": "{sys}/{dia} {unit}: середнє {n} ранкових і вечірніх вимірювань, {from} – {to}; перший день щоденника ({first}) відкинуто.",
+  "bp.mean_other": "{sys}/{dia} {unit}: середнє {n} ранкових і вечірніх вимірювань, {from} – {to}; перший день щоденника ({first}) відкинуто.",
+  "bp.above": "↑ На рівні або вище домашнього порогу ({limit} {unit}).",
+  "bp.below": "Нижче домашнього порогу ({limit} {unit}).",
+  "bp.not_followed": "Останній щоденник, {from} – {to}: повних днів (2 вимірювання вранці й 2 ввечері) після першого дня за протоколом має бути щонайменше {min}, а тут — {n}. Середнє не наводиться.",
+  "bp.plain_one": "{sys}/{dia} {unit}: просте середнє {n} значення без часу доби, {from} – {to}; це не перевірка протоколу.",
+  "bp.plain_few": "{sys}/{dia} {unit}: просте середнє {n} значень без часу доби, {from} – {to}; це не перевірка протоколу.",
+  "bp.plain_many": "{sys}/{dia} {unit}: просте середнє {n} значень без часу доби, {from} – {to}; це не перевірка протоколу.",
+  "bp.plain_other": "{sys}/{dia} {unit}: просте середнє {n} значення без часу доби, {from} – {to}; це не перевірка протоколу.",
+  "bp.plain_none": "Останній щоденник, {from} – {to}: значення без часу доби, лише за перший день. Середнє не наводиться.",
+  "bp.none": "Щоденника домашнього тиску в записах немає.",
+  "bp.pending_one": "{n} значення тиску чекає на перевірку пацієнтом і не враховане.",
+  "bp.pending_few": "{n} значення тиску чекають на перевірку пацієнтом і не враховані.",
+  "bp.pending_many": "{n} значень тиску чекають на перевірку пацієнтом і не враховані.",
+  "bp.pending_other": "{n} значення тиску чекають на перевірку пацієнтом і не враховані.",
+  "bp.source": "Протокол: позиційний документ ESH 2021 щодо домашнього вимірювання тиску (Parati et al., J Hypertens 2021;39:1742–1767).",
+
+  "notes.title": "Нотатки з консультації",
 
   "questions.title": "Мої запитання до лікаря",
   "questions.placeholder": "Напишіть тут свої запитання. Вони залишаються в цьому браузері й друкуються разом зі звітом.",
@@ -325,6 +407,43 @@ const ES = {
   "changes.diagnoses": "Diagnósticos registrados",
   "changes.none_else": "No hay cambios de medicación ni de diagnósticos registrados desde el {date}.",
 
+  "name.label": "Nombre",
+  "terms.quote": "«{text}»",
+  "terms.as_entered": "Las palabras entre «comillas» están tal como el paciente las anotó en su registro, sin traducir.",
+  "terms.method_diag": "Un diagnóstico cuyo nombre coincide con su código CIE-10 lleva el título del código.",
+  "terms.method_meds": "Los medicamentos se nombran por su principio activo.",
+  "out.col.source": "Fuente",
+  "source.confirmed": "confirmado",
+  "source.form": "{lab}, informe del {date}",
+  "source.lab": "{lab}",
+  "source.document": "{document}",
+  "source.manual": "anotado a mano",
+  "source.read": "leído de un informe",
+  "source.unknown": "fuente no registrada",
+  "source.legend": "● confirmado: el paciente aprobó el valor en su registro; todos los valores de esta hoja lo están.",
+  "pending.line_one": "◌ {n} valor del {dates} aún no lo ha confirmado el paciente: no figura en esta hoja.",
+  "pending.line_other": "◌ {n} valores del {dates} aún no los ha confirmado el paciente: no figuran en esta hoja.",
+  "pending.more": "{dates} y anteriores",
+  "mark.low": "↓",
+  "mark.high": "↑",
+  "mark.critical": "‼",
+
+  "bp.title": "Presión arterial en domicilio (protocolo ESH)",
+  "bp.mean_one": "{sys}/{dia} {unit}: media de {n} toma de mañana y noche, {from} – {to}; sin el primer día del diario ({first}).",
+  "bp.mean_other": "{sys}/{dia} {unit}: media de {n} tomas de mañana y noche, {from} – {to}; sin el primer día del diario ({first}).",
+  "bp.above": "↑ Igual o por encima del umbral domiciliario de {limit} {unit}.",
+  "bp.below": "Por debajo del umbral domiciliario de {limit} {unit}.",
+  "bp.not_followed": "Último diario, {from} – {to}: el protocolo exige {min} días completos (2 tomas por la mañana y 2 por la noche) después del primero; este tiene {n}. No se da media.",
+  "bp.plain_one": "{sys}/{dia} {unit}: media simple de {n} valor sin hora del día, {from} – {to}. No es una comprobación del protocolo.",
+  "bp.plain_other": "{sys}/{dia} {unit}: media simple de {n} valores sin hora del día, {from} – {to}. No es una comprobación del protocolo.",
+  "bp.plain_none": "Último diario, {from} – {to}: valores sin hora del día, solo del primer día. No se da media.",
+  "bp.none": "No hay ningún diario de presión arterial en domicilio registrado.",
+  "bp.pending_one": "{n} valor de presión arterial está pendiente de revisión por el paciente y no se incluye.",
+  "bp.pending_other": "{n} valores de presión arterial están pendientes de revisión por el paciente y no se incluyen.",
+  "bp.source": "Protocolo: documento de posición de la ESH 2021 sobre la medición domiciliaria de la presión arterial (Parati et al., J Hypertens 2021;39:1742–1767).",
+
+  "notes.title": "Notas de la consulta",
+
   "questions.title": "Mis preguntas para el médico",
   "questions.placeholder": "Escriba aquí sus preguntas. Se quedan en este navegador y se imprimen con el informe.",
 
@@ -338,19 +457,31 @@ const DICTS = { en: EN, uk: UK, es: ES };
 
 export const reportLang = (lang) => (REPORT_LANGS.includes(lang) ? lang : "en");
 
-/** t(key, vars) and tn(key, vars with n) for one report language; a missing key falls back to English. */
+/**
+ * t(key, vars) and tn(key, vars with n) for one report language. A key the language lacks falls back
+ * to English, and a key nobody has prints as itself; either one is recorded in `misses`, so a test
+ * can render the sheet and prove nothing on it fell back to English (tests/web_ui.test.mjs).
+ * `has(key)` asks without recording: for optional words (a gendered form, a known enum value).
+ */
 export function translator(lang) {
   const code = reportLang(lang);
   const dict = DICTS[code];
   const plural = new Intl.PluralRules(LOCALES[code]);
+  const misses = new Set();
   const fill = (text, vars) => text.replace(/\{(\w+)\}/g, (whole, name) => vars[name] ?? whole);
-  const t = (key, vars = {}) => fill(dict[key] ?? EN[key] ?? key, vars);
+  const has = (key) => Object.hasOwn(dict, key);
+  const t = (key, vars = {}) => {
+    if (!has(key)) misses.add(key);
+    return fill(dict[key] ?? EN[key] ?? key, vars);
+  };
   const tn = (key, vars) => {
     const form = `${key}_${plural.select(vars.n)}`;
-    const text = dict[form] ?? dict[`${key}_other`] ?? EN[`${key}_${new Intl.PluralRules("en").select(vars.n)}`] ?? key;
+    const own = dict[form] ?? dict[`${key}_other`];
+    if (own === undefined) misses.add(key);
+    const text = own ?? EN[`${key}_${new Intl.PluralRules("en").select(vars.n)}`] ?? key;
     return fill(text, vars);
   };
-  return { lang: code, locale: LOCALES[code], t, tn };
+  return { lang: code, locale: LOCALES[code], t, tn, has, misses };
 }
 
 /** Every dictionary has every English key (tests/web_ui.test.mjs checks it). */
