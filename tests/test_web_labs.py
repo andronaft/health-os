@@ -6,13 +6,14 @@ import contextlib
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
+from sqlalchemy import text
 from starlette.testclient import TestClient
 
 import web.app
 from core import queries as q
 from core.services import approve_staged, ingest_observation, stage_panel
 from seed.demo import load_demo
-from web.labs import BASELINE_MIN, MATRIX_DATES, SPARK_POINTS, TREND_MIN_N, band
+from web.labs import BASELINE_MIN, MATRIX_DATES, ROW_POINTS, TREND_MIN_N, band
 
 HEADERS = {"X-Health-OS-Token": "t"}
 
@@ -74,34 +75,63 @@ def test_a_pending_value_is_counted_but_never_the_latest(demo, get):
     markers = _by_code(data["markers"])
     vitamin_d = markers["vitamin_d"]
     assert vitamin_d["value"] == 22 and vitamin_d["pending"] == 1  # 27 is under review
-    assert all(p["value"] != 27 for p in vitamin_d["spark"])
+    assert all(p["value"] != 27 for p in vitamin_d["history"])
     # ferritin has nothing approved: no row, but the page still says it waits
     assert "ferritin" not in markers
     assert data["pending"] == 2
 
 
-def test_the_sparkline_is_the_latest_approved_values_oldest_first(conn, user_id, get):
-    for i in range(SPARK_POINTS + 3):
+def test_the_row_of_numbers_is_the_latest_approved_values_oldest_first(conn, user_id, get):
+    for i in range(ROW_POINTS + 3):
         _glucose(conn, user_id, 4.0 + i / 10, days_ago=100 - i)
     _glucose(conn, user_id, 9.9, days_ago=1, review="pending")
     [row] = get("labs")["markers"]
-    values = [p["value"] for p in row["spark"]]
-    assert len(values) == SPARK_POINTS and values == sorted(values)
-    assert values[-1] == pytest.approx(4.0 + (SPARK_POINTS + 2) / 10)
-    assert 9.9 not in values and row["n"] == SPARK_POINTS + 3 and row["pending"] == 1
+    values = [p["value"] for p in row["history"]]
+    assert len(values) == ROW_POINTS and values == sorted(values)
+    assert values[-1] == pytest.approx(4.0 + (ROW_POINTS + 2) / 10)
+    assert 9.9 not in values and row["n"] == ROW_POINTS + 3 and row["pending"] == 1
+    assert row["history_unit"] is None  # the same unit as the latest value: not repeated
+    assert row["history_total"] == ROW_POINTS + 3 and row["history"][-1]["id"] == row["id"]
 
 
-def test_the_matrix_has_the_latest_days_newest_first_and_no_pending_value(demo, get):
+def test_the_row_keeps_a_limit_and_says_its_unit_when_the_form_printed_another(conn, user_id, get):
+    _glucose(conn, user_id, 5.0, days_ago=40)
+    ingest_observation(conn, user_id, "Glucose", 90, "mg/dL", effective_at=_days_ago(20),
+                       ref_min=70, ref_max=100, review_status="approved")
+    [row] = get("labs")["markers"]
+    assert row["unit"] == "mg/dL" and row["history_unit"] == "mmol/L"
+    assert row["history"][-1]["value"] == pytest.approx(5.0, abs=0.05)  # in the row's unit
+    ingest_observation(conn, user_id, "CRP", 5, "mg/L", comparator="<", effective_at=_days_ago(10),
+                       ref_min=0, ref_max=5, review_status="approved")
+    crp = _by_code(get("labs")["markers"])["crp"]
+    assert crp["history"] == [{"id": crp["id"], "at": crp["at"], "value": 5, "comparator": "<"}]
+
+
+def test_a_latest_value_without_a_number_in_the_row_is_not_in_it(conn, user_id, get):
+    # the page bolds the row's last number only if its id is the latest's: a later result in a
+    # unit with no conversion has no number there, and the older number must not pass for it
+    _glucose(conn, user_id, 5.0, days_ago=40)
+    later = _glucose(conn, user_id, 6.0, days_ago=10)
+    # as stored when a form's unit has no conversion: the printed number, no canonical value
+    conn.execute(text("UPDATE observations SET value_canonical = NULL WHERE id = :id"),
+                 {"id": later.observation_id})
+    [row] = get("labs")["markers"]
+    assert row["id"] == later.observation_id and row["value"] == 6.0
+    assert row["history"][-1]["value"] == 5.0 and row["history"][-1]["id"] != row["id"]
+    assert row["history_total"] == 1 and row["n"] == 2
+
+
+def test_the_matrix_has_the_latest_days_oldest_first_and_no_pending_value(demo, get):
     matrix = get("labs")["matrix"]
     dates = matrix["dates"]
-    assert dates == sorted(dates, reverse=True) and len(dates) == 5  # five approved panels
+    assert dates == sorted(dates) and len(dates) == 5  # five approved panels, left to right
     rows = _by_code(matrix["rows"])
     assert "ferritin" not in rows
     ldl = rows["ldl"]["cells"]
-    assert ldl[dates[0]]["value"] == 3.8 and ldl[dates[0]]["status"] == "high"
+    assert ldl[dates[-1]]["value"] == 3.8 and ldl[dates[-1]]["status"] == "high"
     pending_day = (date.today() - timedelta(days=3)).isoformat()
     assert pending_day not in dates
-    assert dates[-1] not in rows["hemoglobin"]["cells"]  # not measured that day: no cell
+    assert dates[0] not in rows["hemoglobin"]["cells"]  # not measured that day: no cell
 
 
 def test_the_matrix_keeps_only_the_latest_days(conn, user_id, get):

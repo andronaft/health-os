@@ -21,7 +21,7 @@ from core.normalize import canonicalize_unit
 from safety.critical_values import LANGUAGES
 
 LAB = "lab"
-SPARK_POINTS = 12    # the table's sparkline: the latest values of each marker
+ROW_POINTS = 6       # the table's row of numbers: the latest values of each marker
 MATRIX_DATES = 12    # the matrix's columns: the latest days with a lab value
 BASELINE_MIN = 5     # like analytics.baselines.check_anomaly: no "personal norm" from 2 points
 BASELINE_SIGMAS = 2
@@ -47,26 +47,43 @@ def _value(row) -> dict:
             "text": row["value_text"], "unit": row["unit"]}
 
 
-def _specimens(conn) -> dict[str, str | None]:
-    rows = conn.execute(text("SELECT code, specimen FROM observation_types WHERE category = :c"),
-                        {"c": LAB})
-    return dict(rows.all())
-
-
-def _sparklines(conn, uid) -> dict[str, list[dict]]:
+def _kinds(conn) -> dict[str, tuple[str | None, str | None]]:
+    """code → (specimen, canonical unit) of every lab marker."""
     rows = conn.execute(text(
-        """SELECT type_code, effective_at, value_canonical FROM (
-               SELECT type_code, effective_at, value_canonical,
-                      row_number() OVER (PARTITION BY type_code ORDER BY effective_at DESC) AS rn
+        "SELECT code, specimen, canonical_unit FROM observation_types WHERE category = :c"),
+        {"c": LAB})
+    return {code: (specimen, unit) for code, specimen, unit in rows.all()}
+
+
+def _history(conn, uid) -> tuple[dict[str, list[dict]], dict[str, int]]:
+    """The table's row of numbers: each marker's latest ROW_POINTS approved values that have a
+    number in its canonical unit (forms of different labs may print different units), oldest
+    first, with the comparator a limit was printed with ("<5" is not 5) and the id, so the page can
+    tell whether the marker's latest value is among them (a result in words or in a unit with no
+    conversion is not). Also how many such values each marker has in all."""
+    rows = conn.execute(text(
+        """SELECT type_code, id::text AS id, effective_at, value_canonical, comparator, total FROM (
+               SELECT type_code, id, effective_at, value_canonical, comparator,
+                      row_number() OVER (PARTITION BY type_code ORDER BY effective_at DESC) AS rn,
+                      count(*) OVER (PARTITION BY type_code) AS total
                FROM v_observations
                WHERE user_id = :u AND category = :c AND value_canonical IS NOT NULL) recent
            WHERE rn <= :n ORDER BY type_code, effective_at"""),
-        {"u": uid, "c": LAB, "n": SPARK_POINTS}).all()
-    out = defaultdict(list)
-    for code, at, value in rows:
+        {"u": uid, "c": LAB, "n": ROW_POINTS}).all()
+    out, totals = defaultdict(list), {}
+    for code, oid, at, value, comparator, total in rows:
+        totals[code] = total
         if _number(value) is not None:
-            out[code].append({"at": at, "value": _number(value)})
-    return out
+            out[code].append({"id": oid, "at": at, "value": _number(value),
+                              "comparator": comparator})
+    return out, totals
+
+
+def _row_unit(unit: str | None, canonical_unit: str | None) -> str | None:
+    """The row's unit when it is not the latest value's own (that form printed another unit)."""
+    if canonical_unit is None or canonicalize_unit(unit, canonical_unit) == canonical_unit:
+        return None
+    return canonical_unit
 
 
 def _pending_counts(conn, uid) -> dict[str, int]:
@@ -79,15 +96,15 @@ def _pending_counts(conn, uid) -> dict[str, int]:
 
 
 def _matrix(conn, uid, names: dict) -> dict:
-    """Markers × the latest MATRIX_DATES days with a lab value, newest day first. A day with two
-    values of one marker shows the later one."""
+    """Markers × the latest MATRIX_DATES days with a lab value, oldest day first: time runs left
+    to right, as on every chart. A day with two values of one marker shows the later one."""
     rows = conn.execute(text(
         """SELECT id::text AS id, type_code, effective_at, value_numeric, comparator, value_text,
                   unit, status
            FROM v_observations WHERE user_id = :u AND category = :c
            ORDER BY effective_at"""),
         {"u": uid, "c": LAB}).mappings().all()
-    days = sorted({_day(r["effective_at"]) for r in rows}, reverse=True)[:MATRIX_DATES]
+    days = sorted({_day(r["effective_at"]) for r in rows})[-MATRIX_DATES:]
     shown = set(days)
     cells: dict[str, dict] = defaultdict(dict)
     for r in rows:
@@ -108,14 +125,14 @@ def lab_index(conn, lang: str = "en") -> dict:
     if uid is None:
         return {"markers": [], "pending": 0, "matrix": {"dates": [], "older_dates": 0, "rows": []}}
     names = q.marker_names(conn, lang)
-    specimens = _specimens(conn)
-    sparks = _sparklines(conn, uid)
+    kinds = _kinds(conn)
+    history, history_totals = _history(conn, uid)
     pending = _pending_counts(conn, uid)
     markers = [{
         "id": m["id"],  # the latest value's: what the drawer opens
         "code": m["type_code"],
         "name": names.get(m["type_code"], m["type_code"]),
-        "specimen": specimens.get(m["type_code"]),
+        "specimen": kinds.get(m["type_code"], (None, None))[0],
         **_value(m),
         "ref_min": _number(m["ref_min"]),
         "ref_max": _number(m["ref_max"]),
@@ -124,7 +141,9 @@ def lab_index(conn, lang: str = "en") -> dict:
         "n": m["n"],
         "first_at": m["first_at"],
         "pending": pending.get(m["type_code"], 0),
-        "spark": sparks.get(m["type_code"], []),
+        "history": history.get(m["type_code"], []),
+        "history_total": history_totals.get(m["type_code"], 0),
+        "history_unit": _row_unit(m["unit"], kinds.get(m["type_code"], (None, None))[1]),
     } for m in q.markers(conn, uid, category=LAB)]
     return {
         "markers": markers,

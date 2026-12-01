@@ -3,48 +3,51 @@
 
 import { ApiError, api } from "../api.js";
 import {
-  dataTable, el, emptyState, errorState, formatDate, formatRange, formatValue, statusIcon, statusKey,
-  statusPill, statusWord,
+  dataTable, el, emptyState, errorState, formatDate, formatRange, formatValue, statusPill,
 } from "../components.js";
 import { LANG, t } from "../strings.js";
 import {
-  baselineText, cellText, chartLabel, detailOption, filterMarkers, historyText, isOutOfRange,
-  qualitative, qualitativeOption, sparkLabel, sparkPoints, specimenOptions, specimenWord, tableRows,
+  GAP_MONTHS, ROW_POINTS, baselineText, cellText, chartLabel, detailOption, filterMarkers, isOutOfRange,
+  numberRow, qualitative, qualitativeOption, specimenOptions, specimenWord, statusMark, tableRows,
   tn, trendLines, unconverted,
 } from "./labs-model.js";
 import { openObservation, valueButton, valueCell } from "./observation.js";
 import { rangeBarElement } from "./range-bar.js";
-
-const SVG = "http://www.w3.org/2000/svg";
-const SPARK = { width: 96, height: 24 };
 
 const quiet = (text) => el("p", { class: "quiet" }, text);
 const section = (title, ...children) =>
   el("section", { class: "labs-section" }, el("h2", {}, title), ...children);
 const markerLink = (row) => el("a", { href: `#/labs/${encodeURIComponent(row.code)}` }, row.name);
 
-function svg(tag, attributes = {}, ...children) {
-  const node = document.createElementNS(SVG, tag);
-  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
-  node.append(...children);
-  return node;
+/**
+ * "06·24 2.9 3.1 ┊ 3.8 09·26": the latest values with their first and last month at the edges,
+ * the latest in bold, ┊ before a value that came after a long pause. The visible row is drawn for
+ * the eye; a screen reader gets the same numbers with their full dates.
+ */
+function historyRow(marker) {
+  const row = numberRow(marker);
+  if (!row) return "";
+  const numbers = row.items.flatMap((item) => [
+    item.gap ? el("span", { class: "labs-row-gap" }, "┊") : null,
+    el(item.last ? "strong" : "span", { class: "labs-row-n" }, item.text),
+  ].filter(Boolean));
+  return el("span", { class: "labs-row", title: row.label },
+    el("span", { class: "visually-hidden" }, row.label),
+    el("span", { "aria-hidden": "true", class: "labs-row-line" },
+      row.more && el("span", { class: "labs-row-gap" }, "…"),
+      el("span", { class: "labs-row-date" }, row.from),
+      ...numbers,
+      row.to && el("span", { class: "labs-row-date" }, row.to),
+      row.latestApart && el("span", { class: "labs-row-gap" }, "→"),
+      row.unit && el("span", { class: "labs-row-unit" }, row.unit)));
 }
 
-/** Drawn as SVG, not with the chart library: a table of them would be dozens of canvases. */
-function sparkline(marker) {
-  const points = sparkPoints(marker.spark, SPARK.width, SPARK.height);
-  if (!points.length) return "";
-  const [lastX, lastY] = points.at(-1);
-  return svg("svg", {
-    class: "spark",
-    viewBox: `0 0 ${SPARK.width} ${SPARK.height}`,
-    width: SPARK.width,
-    height: SPARK.height,
-    role: "img",
-    "aria-label": sparkLabel(marker),
-  },
-  points.length > 1 ? svg("polyline", { points: points.map((p) => p.join(",")).join(" ") }) : "",
-  svg("circle", { cx: lastX, cy: lastY, r: 2.5 }));
+/** ▲ high, ▼ low, ● in range, ‼ critical, ◌ pending — the shape and the word, never colour alone. */
+function statusElement(status, row) {
+  const mark = statusMark(status, row);
+  return el("span", { class: "lab-status", "data-status": mark.key },
+    mark.shape && el("span", { class: "lab-status-shape", "aria-hidden": "true" }, mark.shape),
+    mark.word);
 }
 
 function pendingNotice(total) {
@@ -65,7 +68,7 @@ function markerTable(markers) {
       { key: "name", label: t("labs.col.marker"), render: markerLink },
       { key: "specimen", label: t("labs.col.specimen"), value: (row) => specimenWord(row.specimen) },
       { key: "value", label: t("labs.col.latest"), numeric: true, render: (row) => valueCell(row), text: formatValue },
-      { key: "status", label: t("labs.col.status"), value: (row) => statusWord(row.status), render: (row) => statusPill(row.status) },
+      { key: "status", label: t("labs.col.status"), value: (row) => statusMark(row.status, row).word, render: (row) => statusElement(row.status, row) },
       {
         key: "range",
         label: t("overview.col.range"),
@@ -75,8 +78,13 @@ function markerTable(markers) {
           ? el("span", { class: "range-cell" }, rangeBarElement(row), " ", formatRange(row))
           : ""),
       },
-      { key: "spark", label: t("labs.col.history"), sortable: false, value: () => "", render: sparkline },
-      { key: "n", label: t("labs.col.values"), numeric: true, text: historyText, render: historyText },
+      {
+        key: "history",
+        label: t("labs.col.history"),
+        value: (row) => row.n, // sorts by how many values there are
+        text: (row) => numberRow(row)?.items.map((item) => item.text).join(" ") ?? "",
+        render: historyRow,
+      },
       { key: "at", label: t("labs.col.date"), render: (row) => formatDate(row.at) },
       {
         key: "pending",
@@ -105,11 +113,11 @@ function markerTable(markers) {
 
 function matrixCell(cell) {
   if (!cell) return el("td", { class: "matrix-empty" }, el("span", { class: "visually-hidden" }, t("labs.matrix.no_value")));
-  const key = statusKey(cell.status);
-  return el("td", { class: "matrix-cell", "data-status": key },
+  const mark = statusMark(cell.status);
+  return el("td", { class: "matrix-cell", "data-status": mark.key },
     valueButton(cell.id, el("span", {}, cellText(cell))), " ",
-    el("span", { "aria-hidden": "true" }, statusIcon(key)),
-    el("span", { class: "visually-hidden" }, ` ${statusWord(key)}`));
+    el("span", { class: "lab-status-shape", "aria-hidden": "true" }, mark.shape),
+    el("span", { class: "visually-hidden" }, ` ${mark.word}`));
 }
 
 function matrixSection({ dates, older_dates: older, rows }) {
@@ -142,6 +150,7 @@ async function renderIndex(view) {
     pendingNotice(data.pending),
     quiet(t("labs.note")),
     markerTable(data.markers),
+    quiet(t("labs.row.note", { n: ROW_POINTS, months: GAP_MONTHS })),
     matrixSection(data.matrix)));
 }
 
@@ -169,32 +178,45 @@ function valuesTable(data) {
         sortable: false,
         value: (row) => formatRange(row.original),
         render: (row) => (formatRange(row.original)
-          ? el("span", { class: "range-cell" }, rangeBarElement(row.original, { pending: row.pending }), " ", formatRange(row.original))
+          ? el("span", { class: "range-cell" }, rangeBarElement({ ...row.original, status: row.status }, { pending: row.pending }), " ", formatRange(row.original))
           : ""),
       },
       {
         key: "status",
         label: t("labs.col.status"),
-        value: (row) => (row.pending ? t("status.pending") : statusWord(row.status)),
-        render: (row) => statusPill(row.pending ? "pending" : row.status),
+        value: (row) => statusMark(row.pending ? "pending" : row.status, row.original).word,
+        render: (row) => statusElement(row.pending ? "pending" : row.status, row.original),
       },
     ],
   });
 }
 
+let repaintOnTheme = null;
+
 async function drawDetail(chartBox, toggle, data) {
   const { drawChart, tokenColor } = await import("../chart.js"); // 1 MB: only when there is a chart
   const colors = () => ({
-    band: tokenColor("--in-range"), baseline: tokenColor("--chart-2"), pending: tokenColor("--pending"),
+    ink: tokenColor("--fg"), muted: tokenColor("--muted"), band: tokenColor("--band"),
+    edge: tokenColor("--control-border"), low: tokenColor("--low"), high: tokenColor("--high"),
+    critical: tokenColor("--critical"), baseline: tokenColor("--chart-2"), pending: tokenColor("--pending"),
   });
   const instance = await drawChart(chartBox, detailOption(data, { colors: colors() }), { label: chartLabel(data) });
   // a point opens its drawer; from the keyboard, the values table under the chart does the same
   instance?.on("click", (params) => params.data?.point?.id && openObservation(params.data.point.id, chartBox));
-  if (instance && toggle) {
+  if (!instance) return instance;
+  const redraw = () =>
+    instance.setOption(detailOption(data, { baseline: Boolean(toggle?.checked), colors: colors() }), true);
+  if (toggle) {
     toggle.disabled = false;
-    toggle.addEventListener("change", () =>
-      instance.setOption(detailOption(data, { baseline: toggle.checked, colors: colors() }), true));
+    toggle.addEventListener("change", redraw);
   }
+  // the points and the ruler carry the theme's own colours: a theme switch (or printing, which
+  // switches to light) repaints them. One listener at a time: the next chart drawn replaces it
+  if (repaintOnTheme) document.removeEventListener("themechange", repaintOnTheme);
+  repaintOnTheme = () => {
+    if (chartBox.isConnected && !instance.isDisposed()) redraw();
+  };
+  document.addEventListener("themechange", repaintOnTheme);
   return instance;
 }
 
