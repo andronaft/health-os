@@ -7,6 +7,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 ## [Unreleased]
 
 ### Changed
+- Visit report fits one A4 page (checked in English, Ukrainian and Spanish on the demo patient): the
+  trend sparklines are a row of numbers, oldest first, with ↑ ↓ ‼ on values outside the form's
+  range (it survives a photocopy and can be read aloud); "what changed" and the doctor's ruled notes
+  sit side by side, the notes as tall as the column; the name line sits beside the title; print is
+  8.5 pt with the methods' small print in two columns.
+- Today shows the patient's own words, "What I want the doctor to hear", right after any critical
+  value, from the same box as the visit report (kept in this browser only); unwritten, it says so
+  and links to the report.
+- Labs on a phone: each row of the marker and values tables is a card (heading · value), so the
+  status and the form's range are on screen without scrolling the table sideways.
 - Browser UI: a design pass over every page. One token set in `styles.css` (type and spacing
   scales, radii, elevation, colour roles; links and focus in teal so blue only ever means "low"),
   one card, table, pill, empty-state and section-header style for all pages, a sticky tinted
