@@ -8,9 +8,10 @@ import { api } from "../api.js";
 import { el, formatDate, formatRange, formatValue, statusPill } from "../components.js";
 import { valueButton } from "./observation.js";
 import { LANG, t } from "../strings.js";
+import { loadQuestions } from "./report-model.js";
 import {
   allergyText, coverageLines, markerHref, outNote, pencilLine, pencilShown, pressureView, profileProblems, receiptLine,
-  staleText, todayBlocks, visitQuestions,
+  staleText, todayBlocks, visitQuestions, wordsText,
 } from "./overview-model.js";
 
 const quiet = (text) => el("p", { class: "quiet" }, text);
@@ -45,6 +46,24 @@ function profileBlock({ profile }) {
     el("p", { class: "state-title" }, t("overview.profile.not_filled")),
     el("ul", {}, ...profileProblems(profile).map((text) => el("li", {}, text))),
     el("p", {}, t("overview.profile.fix")));
+}
+
+function storage() {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+// the person's own words, from the visit report's box: they stay in this browser, never on the server
+function wordsBlock() {
+  const text = wordsText(loadQuestions(storage()));
+  return section("words", t("overview.words.title"),
+    text ? el("blockquote", { class: "today-words-text" }, text) : quiet(t("overview.words.empty")),
+    el("p", { class: "quiet" },
+      el("a", { href: "#/report" }, t(text ? "overview.words.edit" : "overview.words.write")),
+      ` · ${t("overview.words.local")}`));
 }
 
 // the Record page's ink frame: an allergy is critical information, but not news, so not red
@@ -138,6 +157,7 @@ const receiptBlock = ({ receipt, window: { days } }) =>
 const BLOCKS = {
   critical: criticalBlock,
   profile: profileBlock,
+  words: wordsBlock,
   allergies: allergiesBlock,
   pencil: pencilBlock,
   open: openBlock,

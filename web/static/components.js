@@ -290,9 +290,11 @@ export function dataTable({ columns, rows, caption, pending, empty = emptyState(
     return el("tr", { "data-pending": isPending }, ...columns.map((column, i) => {
       const content = column.render ? column.render(row) : cellValue(column, row);
       const classes = [column.numeric && "num", column.wrap && "wrap"].filter(Boolean).join(" ");
-      return el("td", { class: classes || null },
+      const missing = isMissing(content);
+      // the heading rides on each cell, for a phone where a row is laid out as a card (Labs)
+      return el("td", { class: classes || null, "data-label": column.label, "data-empty": missing || null },
         isPending && i === 0 && el("span", { class: "visually-hidden" }, `${t("status.pending")}: `),
-        isMissing(content) ? "—" : content);
+        missing ? "—" : content);
     }));
   }
 

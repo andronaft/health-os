@@ -9,7 +9,7 @@ import {
 import { PAGES, parseRoute } from "../web/static/pages.js";
 import {
   allergyText, coverageLines, markerHref, outNote, pencilLine, pencilShown, pendingName, pendingNote, pressureView,
-  profileProblems, receiptLine, staleText, todayBlocks, visitQuestions,
+  profileProblems, receiptLine, staleText, todayBlocks, visitQuestions, wordsText,
 } from "../web/static/pages/overview-model.js";
 import {
   baselineText, cellText, detailOption, filterMarkers, historyText, isOutOfRange, pointText,
@@ -23,11 +23,11 @@ import {
 } from "../web/static/pages/vitals-model.js";
 import {
   allergyDetail, changeShort, changeText, diagnosisDetail, footerText, groupDiagnoses, loadQuestions,
-  medicationDetail, methodText, miniChart, outLead, percentText, profileLine as reportProfile, reportDate, reportRange,
+  medicationDetail, methodText, outLead, percentText, profileLine as reportProfile, reportDate, reportRange,
   reportUnit, reportValue, resultChange, saveQuestions, streakText, trendSpan, QUESTIONS_KEY,
   changesNote, noOtherChanges, stoppedMedications, truncatedText,
   bpLines, changesTitle, hasUntranslated, pendingLine, sheetLabels, sourceText as reportSource, statusMarked, termMethods, termText,
-  trendLabel, NAME_KEY,
+  trendValues, NAME_KEY,
 } from "../web/static/pages/report-model.js";
 import { DICTIONARIES, REPORT_LANGS, translator } from "../web/static/pages/report-strings.js";
 import {
@@ -122,8 +122,15 @@ const today = (over = {}) => ({
   },
 });
 
+test("Today: the person's words are shown as typed, and blank or missing reads as unwritten", () => {
+  assert.equal(wordsText("  Why am I tired?\n"), "Why am I tired?");
+  assert.equal(wordsText("   \n "), null);
+  assert.equal(wordsText(""), null);
+  assert.equal(wordsText(null), null);
+});
+
 test("Today: critical first, always; a block with nothing in it is left out, not shown as zero", () => {
-  assert.deepEqual(todayBlocks(today()), ["allergies", "counts", "receipt"]);
+  assert.deepEqual(todayBlocks(today()), ["words", "allergies", "counts", "receipt"]);
   const critical = { id: "x", name: "Sample", value: 7, unit: "mmol/L", status: "critical" };
   const blocks = todayBlocks(today({
     profile: { missing: ["sex"] },
@@ -134,12 +141,12 @@ test("Today: critical first, always; a block with nothing in it is left out, not
       out_of_range: [{ name: "Sample", status: "high" }],
     },
   }));
-  assert.deepEqual(blocks, ["critical", "profile", "allergies", "pencil", "open", "pressure", "receipt"]);
+  assert.deepEqual(blocks, ["critical", "profile", "words", "allergies", "pencil", "open", "pressure", "receipt"]);
   // with an open block the count is its first line, so it isn't said twice
   assert.ok(!blocks.includes("counts"));
   // a pending critical value is first too, ahead of the pencil block it also belongs to
   const pendingOnly = today({ attention: { critical: [{ ...critical, pending: true }], pending: { total: 1, sources: [{ total: 1 }] } } });
-  assert.deepEqual(todayBlocks(pendingOnly).slice(0, 3), ["critical", "allergies", "pencil"]);
+  assert.deepEqual(todayBlocks(pendingOnly).slice(0, 4), ["critical", "words", "allergies", "pencil"]);
   // an overdue screening or an old check alone still opens the open block
   const overdue = today({ attention: { screening: { available: true, overdue: [{ code: "x" }], no_record: [] } } });
   assert.ok(todayBlocks(overdue).includes("open"));
@@ -1365,7 +1372,7 @@ function sheetTexts(data, tr) {
   const out = [tr.t("title"), tr.t("name.label"), sheetProfile(data, tr), tr.t("prepared", { date: reportDate(data.generated_at, tr) }),
     tr.t("questions.title"), tr.t("questions.placeholder"), tr.t("allergies.title"), tr.t("allergies.none"), tr.t("meds.title"), tr.t("meds.none"),
     tr.t("diag.title"), tr.t("diag.none"), tr.t("bp.title"), tr.t("bp.source"), tr.t("out.title"), tr.t("out.newer_pending"), tr.t("source.legend"),
-    tr.t("trends.title"), tr.t("trends.band"), tr.t("changes.results"), tr.t("changes.meds_started"), tr.t("changes.meds_stopped"),
+    tr.t("trends.title"), tr.t("changes.results"), tr.t("changes.meds_started"), tr.t("changes.meds_stopped"),
     tr.t("changes.diagnoses"), tr.t("notes.title"), tr.t("terms.as_entered"), tr.t("terms.method_diag"), tr.t("terms.method_meds"), tr.t("empty"), tr.t("profile.missing"),
     tr.t("changes.results.none", { date: "" }), tr.t("changes.none_else", { date: "" })];
   for (const key of ["confirmed", "in_question", "past"]) out.push(tr.t(`diag.${key}`));
@@ -1381,7 +1388,7 @@ function sheetTexts(data, tr) {
   out.push(outLead(data.out_of_range, tr), outLead({ lab_markers_seen: 1, rows: [] }, tr));
   for (const r of data.out_of_range.rows) out.push(statusMarked(r.status, tr), reportRange(r, tr), reportSource(r.source, tr, r.at), streakText(r, tr));
   for (const source of [null, { document: "d" }, { channel: "manual" }, { channel: "mcp" }, { facility: "Lab" }]) out.push(reportSource(source, tr));
-  for (const trend of data.trends) out.push(trendSpan(trend, tr), trendLabel(trend, tr), changeShort(trend.change, tr), changeShort({ ...trend.change, significant: true }, tr));
+  for (const trend of data.trends) out.push(trendSpan(trend, tr), ...trendValues(trend, tr).map((v) => v.text), changeShort(trend.change, tr), changeShort({ ...trend.change, significant: true }, tr));
   out.push(changesTitle(data.changes, tr), changesNote(data.changes, tr), changesNote({ ...data.changes, since_source: "default" }, tr), changesNote({ ...data.changes, since_source: "chosen" }, tr));
   for (const r of data.changes.results) out.push(...Object.values(resultChange(r, tr)), reportSource(r.source, tr, r.at));
   out.push(resultChange({ ...data.changes.results[0], before: null }, tr).before);
@@ -1478,21 +1485,17 @@ test("the footer says what the report is made of, in the report's language", () 
   assert.doesNotMatch(footerText(data, uk), /\.\./);
 });
 
-test("a trend's mini-chart keeps its range band and its points inside the box", () => {
+test("a trend is a row of numbers, oldest first, out-of-range values marked as in the table", () => {
   const trend = {
     ref_min: 0, ref_max: 3.0,
-    points: [{ at: "2024-06-08", value: 2.9, status: "normal" }, { at: "2025-06-03", value: 3.3, status: "high" }, { at: "2026-09-26", value: 3.8, status: "high" }],
+    points: [{ at: "2024-06-08", value: 2.9, status: "normal" }, { at: "2025-06-03", value: 3.3, status: "high" }, { at: "2026-09-26", value: 1.2, status: "low" }],
   };
-  const chart = miniChart(trend, 200, 56);
-  assert.equal(chart.points.length, 3);
-  for (const p of chart.points) {
-    assert.ok(p.x >= 0 && p.x <= 200 && p.y >= 0 && p.y <= 56);
-  }
-  assert.ok(chart.points[2].y < chart.points[0].y); // higher value, higher on the chart
-  assert.deepEqual(chart.points.map((p) => p.out), [false, true, true]);
-  assert.ok(chart.band && chart.band.y > chart.points[2].y); // the latest value is above the band
-  assert.equal(miniChart({ ...trend, ref_min: null, ref_max: null }, 200, 56).band, null);
-  assert.equal(trendSpan(trend, en), "3 values, 8 Jun 2024 – 26 Sept 2026");
+  assert.deepEqual(trendValues(trend, en), [{ text: "2.9", out: false }, { text: "↑3.3", out: true }, { text: "↓1.2", out: true }]);
+  // the number in the report's language: a decimal comma in Spanish
+  assert.equal(trendValues(trend, es)[1].text, "↑3,3");
+  // the row shows how many values there are: the period is just its dates
+  assert.equal(trendSpan(trend, en), "8 Jun 2024 – 26 Sept 2026");
+  assert.equal(trendSpan({ points: trend.points.slice(0, 1) }, en), "8 Jun 2024");
 });
 
 test("the questions stay in this browser, and blocked storage is no error", () => {
