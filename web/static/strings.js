@@ -68,6 +68,11 @@ const EN = {
   "overview.critical.limit": "The form gives only a limit, and a critical value lies past it, so the critical check is impossible. Compare this value with the form now.",
 
   // "Today" (DESIGN.md, PR 2): only what needs the user; no zeros, no global verdict
+  "overview.words.title": "What I want the doctor to hear",
+  "overview.words.empty": "Not written yet. Your own words go at the top of the visit report, before any number.",
+  "overview.words.write": "Write them on the visit report",
+  "overview.words.edit": "Change them on the visit report",
+  "overview.words.local": "Kept in this browser only.",
   "overview.allergies.title": "Allergies",
   "overview.allergies.count": "Allergies ({n})",
   "overview.allergies.none": "None known in the system. That is no guarantee there are none.",

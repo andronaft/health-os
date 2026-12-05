@@ -119,6 +119,9 @@ function pressureLines(bp) {
   return { figure: null, lines: [t("overview.bp.not_followed", { period, min: bp.min_days, n: diary.counted_days })], threshold };
 }
 
+/** The person's own words for the doctor, as the visit report keeps them: trimmed, or null if none. */
+export const wordsText = (text) => (typeof text === "string" && text.trim()) || null;
+
 /** The one-line receipt: what the critical rules checked in the window, and what they never check. */
 export function receiptLine({ checked, panels, fired }, days) {
   const what = checked
@@ -140,6 +143,7 @@ export function todayBlocks(data) {
   return [
     attention.critical.length > 0 && "critical",
     data.profile.missing.length > 0 && "profile",
+    "words", // never left out: unwritten, it asks for them (DESIGN.md: "not written yet" → the sheet)
     "allergies", // never left out: "none known" is itself something to know, and to doubt
     attention.pending.total > 0 && "pencil",
     open && "open",

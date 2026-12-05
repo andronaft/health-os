@@ -2,7 +2,6 @@
 // here touches the page, so it can be tested without a browser (tests/web_ui.test.mjs). Every function
 // takes the translator `tr` from report-strings.js: the report's language is not the UI's.
 
-import { chartRange } from "../components.js";
 
 export const QUESTIONS_KEY = "health-os-report-questions";
 export const NAME_KEY = "health-os-report-name";
@@ -360,38 +359,16 @@ export function trendSpan(trend, tr) {
 }
 
 /**
- * A trend's mini-chart in a width × height box: the points, the latest form's range as a band
- * (clipped to the box), and the value axis' two ends. The axis spans the values and the band, so
- * the band never hides how far out a value is. Coordinates are rounded to 0.1.
+ * A trend as a row of numbers, oldest first (DESIGN.md: a row of numbers instead of a sparkline:
+ * it survives a photocopy and a doctor can read it aloud). A value outside its form's range carries
+ * the same ↑ ↓ ‼ as the table above, so the row is readable without colour.
  */
-export function miniChart(trend, width, height, pad = 4) {
-  const values = trend.points.map((p) => p.value);
-  const bounds = [trend.ref_min, trend.ref_max].filter(Number.isFinite);
-  const [low, high] = chartRange([...values, ...bounds]);
-  const times = trend.points.map((p) => Date.parse(p.at));
-  const [t0, t1] = [Math.min(...times), Math.max(...times)];
-  const round = (n) => Math.round(n * 10) / 10;
-  const x = (time) => round(t1 === t0 ? width / 2 : pad + ((time - t0) / (t1 - t0)) * (width - 2 * pad));
-  const y = (value) => round(high === low ? height / 2 : pad + ((high - value) / (high - low)) * (height - 2 * pad));
-  const clamp = (v) => Math.min(height, Math.max(0, v));
-  let band = null;
-  if (bounds.length) {
-    const top = clamp(Number.isFinite(trend.ref_max) ? y(trend.ref_max) : 0);
-    const bottom = clamp(Number.isFinite(trend.ref_min) ? y(trend.ref_min) : height);
-    if (bottom > top) band = { y: top, height: round(bottom - top) };
-  }
-  return {
-    points: trend.points.map((p, i) => ({ x: x(times[i]), y: y(p.value), out: ["low", "high", "critical"].includes(p.status) })),
-    band,
-    low,
-    high,
-  };
-}
-
-/** What a screen reader hears for a mini-chart: every value with its date. */
-export function trendLabel(trend, tr) {
-  const values = trend.points.map((p) => `${reportNumber(p.value, tr)} (${reportDate(p.at, tr)})`).join(", ");
-  return tr.t("trends.label", { name: trend.name, unit: reportUnit(trend.unit, tr), values });
+export function trendValues(trend, tr) {
+  return trend.points.map((p) => {
+    const out = ["low", "high", "critical"].includes(p.status);
+    const mark = out ? tr.t(`mark.${p.status}`) : "";
+    return { text: `${mark}${reportNumber(p.value, tr)}`, out };
+  });
 }
 
 /** The questions box's text from localStorage; storage may be blocked, then it is just empty. */

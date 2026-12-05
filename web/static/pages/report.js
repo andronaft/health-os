@@ -14,21 +14,11 @@ import { LANG, t } from "../strings.js";
 import {
   LANG_KEY, NAME_KEY, allergyDetail, bpLines, browserZone, changeShort, changesNote, stoppedMedications, truncatedText,
   changesTitle, diagnosisDetail, footerText, hasUntranslated, pendingLine, termMethods, sourceText, statusMarked, termText,
-  groupDiagnoses, loadQuestions, medicationDetail, methodText, miniChart, noOtherChanges, outLead,
+  groupDiagnoses, loadQuestions, medicationDetail, methodText, noOtherChanges, outLead,
   profileLine, reportDate, reportRange, reportUnit, reportValue, resultChange, saveQuestions,
-  streakText, trendLabel, trendSpan,
+  streakText, trendSpan, trendValues,
 } from "./report-model.js";
 import { LANG_NAMES, REPORT_LANGS, reportLang, translator } from "./report-strings.js";
-
-const SVG = "http://www.w3.org/2000/svg";
-const CHART = { width: 200, height: 56 };
-
-function svg(tag, attributes = {}, ...children) {
-  const node = document.createElementNS(SVG, tag);
-  for (const [name, value] of Object.entries(attributes)) node.setAttribute(name, value);
-  node.append(...children);
-  return node;
-}
 
 function storage() {
   try {
@@ -107,35 +97,18 @@ function outOfRange(data, tr) {
     rows.length > 0 && el("p", { class: "report-note" }, tr.t("source.legend")));
 }
 
-function trendChart(trend, tr) {
-  const chart = miniChart(trend, CHART.width, CHART.height);
-  const node = svg("svg", {
-    class: "report-chart", viewBox: `0 0 ${CHART.width} ${CHART.height}`, role: "img",
-    "aria-label": trendLabel(trend, tr), preserveAspectRatio: "none",
-  });
-  if (chart.band) node.append(svg("rect", { class: "band", x: 0, y: chart.band.y, width: CHART.width, height: chart.band.height }));
-  if (chart.points.length > 1) {
-    node.append(svg("polyline", { points: chart.points.map((p) => `${p.x},${p.y}`).join(" "), "vector-effect": "non-scaling-stroke" }));
-  }
-  for (const p of chart.points) node.append(svg("circle", { cx: p.x, cy: p.y, r: 2.6, class: p.out ? "out" : "" }));
-  return node;
-}
-
 function trends(data, tr) {
   if (!data.trends.length) return null;
   return section("report-trends", tr.t("trends.title"),
-    el("div", { class: "report-trend-grid" }, ...data.trends.map((trend) => {
-      const last = trend.points.at(-1);
-      return el("figure", { class: "report-trend" },
-        el("figcaption", {},
-          el("strong", {}, trend.name), " ",
-          el("span", { class: "report-detail" },
-            `${reportValue({ value: last.value, unit: trend.unit }, tr)} · ${trendSpan(trend, tr)}`)),
-        trendChart(trend, tr),
-        trend.change && el("p", { class: "report-note" }, changeShort(trend.change, tr)));
-    })),
-    data.trends.some((trend) => trend.ref_min !== null || trend.ref_max !== null) &&
-      el("p", { class: "report-note" }, tr.t("trends.band")));
+    el("table", { class: "report-table report-trend-table" },
+      el("tbody", {}, ...data.trends.map((trend) => el("tr", {},
+        el("th", { scope: "row" }, trend.name),
+        el("td", { class: "num report-trend-values" }, ...trendValues(trend, tr).flatMap((v, i) => [
+          i > 0 ? " · " : "",
+          v.out ? el("strong", {}, v.text) : v.text,
+        ]), " ", el("span", { class: "report-detail" }, reportUnit(trend.unit, tr))),
+        el("td", { class: "report-detail" }, trendSpan(trend, tr),
+          trend.change && el("span", { class: "report-note" }, ` · ${changeShort(trend.change, tr)}`)))))));
 }
 
 function changes(data, tr) {
@@ -207,16 +180,16 @@ function sheet(data, tr, state) {
     el("header", { class: "report-head" },
       el("p", { class: "report-title" }, tr.t("title")),
       nameLine(state, tr),
-      el("p", { class: "report-profile" }, profileLine(data.profile, tr)),
-      el("p", { class: "report-detail" }, tr.t("prepared", { date: reportDate(data.generated_at, tr) }))),
+      el("p", { class: "report-profile" }, profileLine(data.profile, tr),
+        el("span", { class: "report-detail" }, ` · ${tr.t("prepared", { date: reportDate(data.generated_at, tr) })}`))),
     questions(tr),
     allergies(data, tr),
     el("div", { class: "report-columns" }, medications(data, tr), diagnoses(data, tr)),
     bloodPressure(data, tr),
     outOfRange(data, tr),
     trends(data, tr),
-    changes(data, tr),
-    visitNotes(tr),
+    // the doctor's room for notes beside what changed, as tall as it: the sheet stays one page
+    el("div", { class: "report-columns report-closing" }, changes(data, tr), visitNotes(tr)),
     el("div", { class: "report-legend" },
       // the ◌ in a symbol font: the text font's fallback draws it at half the size
       pending && el("p", { class: "report-pending" },
