@@ -3,6 +3,7 @@
 The endpoint runs on the test's own connection, so everything stays in its rolled-back transaction.
 Made-up values and the fictional demo patient only."""
 import contextlib
+import json
 import re
 from datetime import UTC, date, datetime, timedelta
 
@@ -12,10 +13,10 @@ from sqlalchemy.exc import DBAPIError, OperationalError
 from starlette.testclient import TestClient
 
 import web.app
+import web.vitals
 from analytics.screening import for_user
 from core.health_summary import build
 from core.services import (
-    add_medication,
     approve_staged,
     ingest_observation,
     stage_panel,
@@ -23,8 +24,8 @@ from core.services import (
 )
 from safety.critical_values import GENERIC, MESSAGES
 from safety.policy import DISCLAIMER
-from seed.demo import bp_readings, load_demo
-from web.overview import AVERAGE_DAYS, rolling_average
+from seed.demo import load_demo
+from web.vitals import vitals as read_vitals
 
 HEADERS = {"X-Health-OS-Token": "t"}
 
@@ -74,34 +75,22 @@ def _by_code(rows):
     return {row["code"]: row for row in rows}
 
 
-def _tile(data, tile):
-    return next(t for t in data["tiles"] if t["id"] == tile)
-
-
 # ---- the demo patient matches get_health_summary ------------------------------------------------
 
 def test_profile_matches_the_summary(conn, demo, get):
-    data = get()
-    profile = data["profile"]
-    line = f"**Profile:** {profile['sex']}, {profile['age']} yr, blood type {profile['blood_type']}"
-    assert line in build(conn, demo).text
+    profile = get()["profile"]
+    assert f"**Profile:** {profile['sex']}, {profile['age']} yr" in build(conn, demo).text
     assert profile["missing"] == []
-    assert profile["rh_factor"] == "+" and profile["height_cm"] == 168
 
 
-def test_lists_match_the_summary(conn, demo, get):
+def test_allergies_match_the_summary(conn, demo, get):
     data = get()
     summary = build(conn, demo)
     assert summary.valid, summary.issues
-    assert summary.counts == {"allergies": len(data["allergies"]),
-                              "active_diagnoses": len(data["diagnoses"]),
-                              "current_medications": len(data["medications"]),
-                              "habits": len(data["habits"])}
+    assert summary.counts["allergies"] == len(data["allergies"])
     assert f"**{data['allergies'][0]['allergen']}** — {data['allergies'][0]['reaction']}" in summary.text
-    diagnosis = data["diagnoses"][0]
-    assert (f"{diagnosis['diagnosis_name']} [{diagnosis['icd10_code']}] — ⚠️ "
-            f"{diagnosis['verification_status']} (not certain)") in summary.text
-    assert data["medications"][0]["medication_name"] in summary.text
+    # the rest of the record lives on its own pages now, not on Today
+    assert not {"diagnoses", "medications", "habits", "tiles", "events"} & set(data)
 
 
 def test_pending_and_recency_match_the_summary(conn, demo, get):
@@ -129,9 +118,8 @@ def test_the_demo_markers_add_up(demo, get):
     data = get()
     # 9 lab markers: LDL, total cholesterol high, vitamin D low, 6 in range; BP, weight and the
     # watch's 12 daily measures have no range
-    assert data["coverage"] == {"recorded": 24, "in_range": 6, "out_of_range": 3, "no_range": 15,
-                                "last_panel": data["coverage"]["last_panel"],
-                                "last_panel_pending": True}
+    assert data["coverage"] == {"recorded": 24, "with_range": 9, "in_range": 6, "out_of_range": 3,
+                                "no_range": 15, "last_panel": data["coverage"]["last_panel"]}
     rows = _by_code(data["attention"]["out_of_range"])
     assert {code: row["status"] for code, row in rows.items()} == {
         "ldl": "high", "cholesterol_total": "high", "vitamin_d": "low"}
@@ -143,38 +131,41 @@ def test_the_demo_markers_add_up(demo, get):
     assert rows["ldl"]["streak"] >= 1 and rows["ldl"]["since"] is not None
     assert rows["ldl"]["newer_pending"] is False
     assert rows["vitamin_d"]["newer_pending"] is True  # the demo's newer vitamin D is pending
+    # the demo's check-up visit came after the cholesterol results: Today asks if they were shown
+    assert rows["ldl"]["visit_after"] is not None and rows["ldl"]["visit_after"] > rows["ldl"]["at"]
 
 
 # ---- pending values never look like facts --------------------------------------------------------
 
 def test_a_pending_value_reaches_only_the_pending_list(demo, get):
     data = get()
-    pending = _by_code(data["attention"]["pending"]["rows"])
-    assert set(pending) == {"ferritin", "vitamin_d"}
-    assert pending["vitamin_d"]["value"] == 27
+    pending = data["attention"]["pending"]
+    # one line for the form they came in, without their numbers: those wait on the review page
+    assert pending["total"] == 2
+    [source] = pending["sources"]
+    assert source["total"] == 2 and source["facility"] == "Demo Lab" and source["alarming"] == 0
+    assert "rows" not in source
     # vitamin D stays at its latest approved value, and ferritin, only ever pending, isn't counted
     assert _by_code(data["attention"]["out_of_range"])["vitamin_d"]["value"] == 22
     assert "ferritin" not in _by_code(data["attention"]["out_of_range"])
     assert data["coverage"]["recorded"] == 24
 
 
-def test_a_pending_blood_pressure_stays_out_of_the_tile(conn, user_id, get):
+def test_a_pending_blood_pressure_stays_out_of_the_figure(conn, user_id, get):
     ingest_observation(conn, user_id, "Systolic", 200, "mmHg", effective_at=_days_ago(1),
                        review_status="pending")
-    tile = _tile(get(), "blood_pressure")
-    assert tile["series"] == [] and tile["values"] == []
+    bp = get()["blood_pressure"]
+    assert bp["readings"] == 0 and bp["diary"] is None and bp["pending_values"] == 1
 
 
-def test_a_panel_under_review_is_flagged_on_the_timeline(conn, user_id, get):
+def test_a_panel_under_review_is_one_pencil_line_with_its_date(conn, user_id, get):
     today = date.today()
     rows = [{"raw_name": "HDL", "value": 1.3, "unit": "mmol/L", "ref_min": 1.2, "ref_max": None}]
     approved = stage_panel(conn, user_id, today - timedelta(days=40), rows)
     approve_staged(conn, user_id, approved["source_id"])
     stage_panel(conn, user_id, today - timedelta(days=2), rows)
-    events = [e for e in get()["events"] if e["kind"] == "panel"]
-    assert [e["pending"] for e in events] == [True, False]
-    assert events[0]["date"] == str(today - timedelta(days=2))
-    assert get()["coverage"]["last_panel_pending"] is True
+    [source] = get()["attention"]["pending"]["sources"]
+    assert source["panel_date"] == str(today - timedelta(days=2)) and source["total"] == 1
 
 
 # ---- critical values come with the escalation text ----------------------------------------------
@@ -192,8 +183,10 @@ def test_a_pending_critical_value_shows_with_its_message(conn, user_id, critical
     assert row["message"] == MESSAGES["potassium"]["en"]
     assert data["attention"]["disclaimer"] == DISCLAIMER
     assert "CRITICAL value" in build(conn, user_id).text  # the summary says it too
-    assert data["attention"]["pending"]["rows"][0]["critical"] is True
+    assert data["attention"]["pending"]["sources"][0]["alarming"] == 1
     assert data["coverage"]["recorded"] == 0  # still not a fact
+    # the rule engine checked it before review, and said so in the receipt
+    assert data["receipt"] | {"since": None} == {"since": None, "checked": 1, "panels": 1, "fired": 1}
 
 
 def test_an_approved_critical_value_stays_out_of_the_plain_list(conn, user_id, critical_panel, get):
@@ -227,87 +220,103 @@ def test_a_unit_it_cannot_read_is_alarming_too(conn, user_id, get):
     assert "critical check impossible" in build(conn, user_id).text
 
 
-def test_a_marker_it_does_not_recognize_says_so(conn, user_id, get):
+def test_a_marker_it_does_not_recognize_is_counted_on_its_line(conn, user_id, get):
     ingest_observation(conn, user_id, "Sample marker XYZ", 1.5, "u", effective_at=_days_ago(1),
                        review_status="pending")
-    pending = get()["attention"]["pending"]
-    assert pending["unmapped"] == 1
-    assert pending["rows"][0]["unmapped"] is True
-    assert pending["rows"][0]["raw_name"] == "Sample marker XYZ"
+    [source] = get()["attention"]["pending"]["sources"]
+    assert source["unmapped"] == 1 and source["total"] == 1
 
 
-def test_only_some_pending_rows_are_sent_but_never_too_few_alarming_ones(conn, user_id, get):
-    for i in range(25):
-        ingest_observation(conn, user_id, "HDL", 1.3 + i / 100, "mmol/L", effective_at=_days_ago(1),
-                           review_status="pending")
-    ingest_observation(conn, user_id, "Potassium", 6.9, "mmol/L", effective_at=_days_ago(30))
-    pending = get()["attention"]["pending"]
-    assert pending["total"] == 26 and len(pending["rows"]) == 20
-    assert pending["rows"][0]["critical"] is True  # first, though it is the oldest
+# ---- home blood pressure is the Vitals page's number ---------------------------------------------
+
+def _json(value):
+    """As the API sends it: dates as ISO strings."""
+    return json.loads(web.app.ApiResponse(value).body)
 
 
-# ---- the tiles -----------------------------------------------------------------------------------
+def _vitals_diary(conn, tz=None):
+    return read_vitals(conn, "en", 30, tz)["blood_pressure"]["diaries"][0]
 
-def test_blood_pressure_is_a_seven_day_average(demo, get):
+
+def test_home_blood_pressure_is_the_vitals_figure_by_the_protocol(conn, demo, get):
+    bp = get()["blood_pressure"]
+    assert bp["unit"] == "mmHg" and bp["threshold"] == {"systolic": 135, "diastolic": 85}
+    diary = bp["diary"]
+    # the very diary the Vitals page shows first: same days, same check, same mean
+    assert diary == _json(_vitals_diary(conn))
+    assert diary["followed"] is True
+    # ESH: day one of the diary is left out of the mean, and only morning and evening count
+    assert diary["mean"]["from_day"] > diary["first_day"]
+    assert diary["mean"]["n"] == diary["counted_days"] * 4
+
+
+def test_the_diary_is_read_in_the_browsers_zone(conn, demo, get):
+    zone = "Pacific/Kiritimati"  # UTC+14: the demo's days and sessions move there
+    assert get(f"?tz={zone}")["blood_pressure"]["diary"] == _json(
+        _vitals_diary(conn, web.app.parse_tz(zone)))
+
+
+@pytest.mark.parametrize("zone", ["Etc/Unknown", "Not/AZone", "../etc"])
+def test_an_unknown_zone_never_hides_the_page(conn, user_id, critical_panel, get, zone):
+    """Chrome can send Etc/Unknown, or a zone newer than this server's tzdata: the page that shows
+    critical values must answer anyway, in the database's zone, and say so."""
+    data = get(f"?tz={zone}")
+    assert data["attention"]["critical"][0]["code"] == "potassium"
+    bp = data["blood_pressure"]
+    assert bp["unknown_tz"] == zone and bp["tz"] == web.vitals._db_zone(conn).key
+    assert get()["blood_pressure"]["unknown_tz"] is None
+
+
+def test_a_critical_value_without_a_range_is_not_in_the_ranged_count(conn, user_id, get):
+    _wearable(conn, user_id, "hdl", 9.9, _days_ago(1), status="critical")  # no range on its form
     data = get()
-    tile = _tile(data, "blood_pressure")
-    assert tile["average_days"] == AVERAGE_DAYS == 7 and tile["unit"] == "mmHg"
-    # the demo's values, as seed/demo.py writes them: this week's home diary, 4 readings a day
-    today = date.today()
-    week = [(s, d) for at, s, d in bp_readings(today) if (today - at.date()).days < 7]
-    assert tile["readings"] == len(week) == 28
-    values = _by_code(tile["values"])
-    assert values["systolic_bp"]["value"] == round(sum(s for s, _ in week) / len(week), 1)
-    assert values["diastolic_bp"]["value"] == round(sum(d for _, d in week) / len(week), 1)
-    assert values["systolic_bp"]["status"] is None  # an average isn't in or out of a range
-    assert [s["code"] for s in tile["series"]] == ["systolic_bp", "diastolic_bp"]
-    days = {at.date() for at, _, _ in bp_readings(today) if (today - at.date()).days <= 30}
-    assert len(tile["series"][0]["points"]) == len(days)  # one per day with readings
+    assert data["attention"]["critical"][0]["code"] == "hdl"
+    assert data["coverage"] | {"last_panel": None} == {
+        "recorded": 1, "with_range": 0, "in_range": 0, "out_of_range": 0, "no_range": 1,
+        "last_panel": None}
 
 
-def test_the_average_counts_a_week_of_readings_and_every_reading_of_a_day(conn, user_id, get):
-    for days_ago, value in ((0, 130), (0, 150), (6, 120), (7, 500)):
-        ingest_observation(conn, user_id, "Systolic", value, "mmHg",
-                           effective_at=_days_ago(days_ago, hour=1 + value % 20))
-    tile = _tile(get(), "blood_pressure")
-    assert tile["values"][0]["value"] == round((130 + 150 + 120) / 3, 1)  # the 8th day back is out
-    assert tile["readings"] == 3
+@pytest.mark.parametrize("db_zone", ["Europe/Madrid", "UTC", "America/New_York"])
+def test_a_visit_on_the_day_of_the_draw_is_not_after_it(conn, user_id, get, db_zone):
+    """A visit has a day; a date-only lab value sits at its local midnight. Compared by date, so the
+    same day is never "after", whatever the database's zone."""
+    conn.execute(text(f"SET LOCAL TimeZone = '{db_zone}'"))
+    drawn = date.today() - timedelta(days=20)
+    rows = [{"raw_name": "LDL", "value": 4.1, "unit": "mmol/L", "ref_min": None, "ref_max": 3.0}]
+    approve_staged(conn, user_id, stage_panel(conn, user_id, drawn, rows)["source_id"])
+    conn.execute(text("INSERT INTO doctor_visits (user_id, visit_date) VALUES (:u, :d)"),
+                 {"u": user_id, "d": drawn})
+    assert _by_code(get()["attention"]["out_of_range"])["ldl"]["visit_after"] is None
+    conn.execute(text("INSERT INTO doctor_visits (user_id, visit_date) VALUES (:u, :d)"),
+                 {"u": user_id, "d": drawn + timedelta(days=1)})
+    assert _by_code(get()["attention"]["out_of_range"])["ldl"]["visit_after"] == str(
+        drawn + timedelta(days=1))
 
 
-def test_points_only_from_the_window_but_the_average_reaches_behind_it(conn, user_id, get):
-    ingest_observation(conn, user_id, "Systolic", 100, "mmHg", effective_at=_days_ago(33))
-    ingest_observation(conn, user_id, "Systolic", 120, "mmHg", effective_at=_days_ago(29))
-    tile = _tile(get(), "blood_pressure")
-    assert [p["value"] for p in tile["series"][0]["points"]] == [110.0]  # (100 + 120) / 2
+def test_a_week_of_single_readings_has_no_figure(conn, user_id, get):
+    for days_ago in range(6):
+        ingest_observation(conn, user_id, "Systolic", 130, "mmHg", effective_at=_days_ago(days_ago))
+        ingest_observation(conn, user_id, "Diastolic", 80, "mmHg", effective_at=_days_ago(days_ago))
+    bp = get()["blood_pressure"]
+    # one reading a day is no protocol: no mean that would pass for its number
+    assert bp["readings"] == 6 and bp["diary"]["followed"] is False and bp["diary"]["mean"] is None
 
 
-def test_rolling_average():
-    at = lambda day: datetime(2026, 1, day, 8, tzinfo=UTC)  # noqa: E731
-    points = [(at(1), 10.0), (at(1), 20.0), (at(3), 30.0), (at(9), 40.0)]
-    assert rolling_average(points) == [(at(1), 15.0, 2), (at(3), 20.0, 3), (at(9), 35.0, 2)]
-    assert rolling_average([]) == []
+# ---- the receipt ----------------------------------------------------------------------------------
+
+def test_the_receipt_counts_only_values_with_a_threshold_in_the_window(conn, user_id, get):
+    rows = [{"raw_name": "Potassium", "value": 4.4, "unit": "mmol/L", "ref_min": 3.5, "ref_max": 5.1},
+            {"raw_name": "HDL", "value": 1.3, "unit": "mmol/L", "ref_min": 1.2, "ref_max": None}]
+    stage_panel(conn, user_id, date.today() - timedelta(days=3), rows)
+    stage_panel(conn, user_id, date.today() - timedelta(days=60), rows[:1])  # before the window
+    receipt = get()["receipt"]
+    assert (receipt["checked"], receipt["panels"], receipt["fired"]) == (1, 1, 0)
 
 
-def test_a_single_value_tile_keeps_its_status_and_raw_points(conn, user_id, get):
-    _wearable(conn, user_id, "resting_hr", 58, _days_ago(2), ref_max=59, status="normal")
-    _wearable(conn, user_id, "resting_hr", 60, _days_ago(1), ref_max=59, status="high")
-    tile = _tile(get(), "resting_hr")
-    assert tile["average_days"] is None and tile["readings"] is None
-    assert tile["values"] == [{"code": "resting_hr", "value": 60, "status": "high"}]
-    assert tile["unit"] == "bpm"  # the marker's own: the importers leave a row's unit empty
-    assert [p["value"] for p in tile["series"][0]["points"]] == [58, 60]
-
-
-def test_a_tile_without_recent_values_says_when_there_last_was_one(conn, user_id, get):
-    ingest_observation(conn, user_id, "Weight", 70.5, "kg", effective_at=_days_ago(100))
-    tile = _tile(get(), "weight")
-    assert tile["series"] == [] and tile["values"] == []
-    assert tile["last_recorded"]["values"] == [70.5] and tile["last_recorded"]["unit"] == "kg"
-
-
-def test_a_tile_with_nothing_at_all_is_empty_not_zero(user_id, get):
-    tile = _tile(get(), "hrv")
-    assert tile["series"] == [] and tile["values"] == [] and tile["last_recorded"] is None
+def test_the_demo_receipt_says_nothing_was_checked_this_month(demo, get):
+    receipt = get()["receipt"]
+    # the demo's last approved panel is two months old; the pending one has no critical markers
+    assert (receipt["checked"], receipt["fired"]) == (0, 0)
 
 
 # ---- what's missing is said -----------------------------------------------------------------------
@@ -328,7 +337,8 @@ def test_no_user_yet_still_answers(monkeypatch, get):
     monkeypatch.setattr("core.queries.user_id", lambda conn: None)
     data = get()
     assert data["profile"]["missing"] == ["date_of_birth", "sex"]
-    assert data["events"] == [] and data["coverage"]["recorded"] == 0
+    assert data["coverage"]["recorded"] == 0 and data["attention"]["pending"]["total"] == 0
+    assert data["blood_pressure"]["diary"] is None and data["receipt"]["checked"] == 0
 
 
 def test_an_overdue_screening_is_listed(conn, user_id, get):
@@ -345,27 +355,6 @@ def test_an_old_check_is_listed_like_in_the_summary(conn, user_id, get):
     assert rows["glucose"]["months"] == 16
     assert rows["glucose"]["name"] == "Glucose"
     assert "Glucose: last ~16 mo. ago" in build(conn, user_id).text
-
-
-def test_events_are_past_ones_newest_first(conn, user_id, get):
-    today = date.today()
-    add_medication(conn, user_id, "Sample A", start_date=today - timedelta(days=5))
-    add_medication(conn, user_id, "Sample B", start_date=today - timedelta(days=9))
-    add_medication(conn, user_id, "Sample future", start_date=today + timedelta(days=9))
-    events = get()["events"]
-    assert [e["title"] for e in events] == ["Sample A", "Sample B"]
-    assert events[0] == {"kind": "medication_start", "date": str(today - timedelta(days=5)),
-                         "title": "Sample A", "pending": False, "values": None,
-                         "out_of_range": None}
-
-
-def test_a_panel_event_counts_its_values_and_the_approved_ones_out_of_range(demo, get):
-    panels = [e for e in get()["events"] if e["kind"] == "panel"]
-    pending, latest = panels[0], panels[1]
-    # under review: its size, and none of its unreviewed values counted as out of range
-    assert pending["pending"] is True and pending["values"] == 2 and pending["out_of_range"] == 0
-    # two months ago: LDL and total cholesterol high, glucose, HDL, HbA1c, creatinine in range
-    assert latest["pending"] is False and latest["values"] == 6 and latest["out_of_range"] == 2
 
 
 # ---- a read-only API ------------------------------------------------------------------------------

@@ -32,7 +32,7 @@ schedules are deterministic code, not LLM judgement.
   formulas aren't implemented yet.
 - **Food log** — meals with a 41-nutrient profile, %RDA, deficiency/excess flags, meal templates.
 - **Devices** — Apple Health export and Garmin import.
-- **39 MCP tools + server instructions** — the safety rules are sent to every client on connect;
+- **40 MCP tools + server instructions** — the safety rules are sent to every client on connect;
   see [mcp_server/README.md](mcp_server/README.md).
 
 ## Try it in one command
@@ -96,11 +96,12 @@ make ui                               # or: .venv/bin/python -m web [--port N] [
 Starts a local, read-only web page on `127.0.0.1:8765` (port: `UI_PORT` in `.env`) and opens it
 with this run's session link. Only this machine can reach it: the server listens on 127.0.0.1,
 refuses requests with a foreign `Host`, and its API answers only GET requests that carry the
-session token. The Overview page shows your profile, what needs attention (critical values with
-their escalation text, values awaiting review, latest values out of range, overdue screenings,
-markers not checked in a long time), 30-day tiles for blood pressure, resting heart rate, HRV,
-sleep score and weight, and recent events. It reads the same rows as `get_health_summary`, and
-only ever says "N of M recorded markers in range". The Labs page has a table of every lab marker,
+session token. The Overview page shows only what needs you, each part only when it has something
+to say: critical values with their escalation text first, allergies, one line per form awaiting
+review, what is still open (latest values out of range, overdue screenings, markers not checked in
+a long time), home blood pressure as the Vitals page's ESH-protocol figure, and one line on what
+the critical-value rules checked. It reads the same rows as `get_health_summary`, and only ever
+counts "N of M markers that have a range on their form". The Labs page has a table of every lab marker,
 a chart per marker with the range of each form, its trend and your personal baseline, and a panel
 matrix; values awaiting review are drawn hollow and count nowhere. The Review queue page lists
 every value awaiting review, grouped by the staging it came in, with what can't wait and what
