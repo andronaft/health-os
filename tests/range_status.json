@@ -1,0 +1,23 @@
+[
+  {"comparator": ">", "value": 600, "low": 70, "high": 100, "status": "high", "position": "above"},
+  {"comparator": "<", "value": 10, "low": 150, "high": 400, "status": "low", "position": "below"},
+  {"comparator": "<", "value": 0.5, "low": 0, "high": 5, "status": "normal", "position": "inside"},
+  {"comparator": "<", "value": 0.5, "low": null, "high": 5, "status": "normal", "position": "inside"},
+  {"comparator": ">", "value": 2, "low": 0, "high": 5, "status": null, "position": "unknown"},
+  {"comparator": "<", "value": 160, "low": 150, "high": 400, "status": null, "position": "unknown"},
+  {"comparator": ">", "value": 1.5, "low": 1.2, "high": null, "status": "normal", "position": "inside"},
+  {"comparator": ">", "value": 500, "low": 30, "high": 500, "status": "high", "position": "above"},
+  {"comparator": ">=", "value": 500, "low": 30, "high": 500, "status": null, "position": "unknown"},
+  {"comparator": ">=", "value": 501, "low": 30, "high": 500, "status": "high", "position": "above"},
+  {"comparator": "<", "value": 150, "low": 150, "high": 400, "status": "low", "position": "below"},
+  {"comparator": "<=", "value": 150, "low": 150, "high": 400, "status": null, "position": "unknown"},
+  {"comparator": "<=", "value": 149, "low": 150, "high": 400, "status": "low", "position": "below"},
+  {"comparator": null, "value": 3.0, "low": 1, "high": 5, "status": "normal", "position": "inside"},
+  {"comparator": ">", "value": 400, "low": 30, "high": 400, "status": "high", "position": "above"},
+  {"comparator": ">=", "value": 400, "low": 30, "high": 400, "status": null, "position": "unknown"},
+  {"comparator": ">", "value": 50, "low": 30, "high": null, "status": "normal", "position": "inside"},
+  {"comparator": "<", "value": 20, "low": 30, "high": 400, "status": "low", "position": "below"},
+  {"comparator": "<", "value": 30, "low": 30, "high": 400, "status": "low", "position": "below"},
+  {"comparator": "<=", "value": 30, "low": 30, "high": 400, "status": null, "position": "unknown"},
+  {"comparator": "<", "value": 500, "low": 30, "high": 400, "status": null, "position": "unknown"}
+]

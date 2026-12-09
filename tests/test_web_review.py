@@ -1,14 +1,11 @@
 """GET /api/v1/review (#58): every value awaiting review, by staging, flagged like the summary flags
 it, and nothing approved. The endpoint runs on the test's own connection, so everything stays in its
 rolled-back transaction. Made-up values and the fictional demo patient only."""
-import contextlib
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from sqlalchemy import text
-from starlette.testclient import TestClient
 
-import web.app
 from core.health_summary import read_facts
 from core.services import approve_staged, ingest_observation, stage_panel
 from seed.demo import load_demo
@@ -17,16 +14,9 @@ HEADERS = {"X-Health-OS-Token": "t"}
 
 
 @pytest.fixture()
-def get(conn, monkeypatch):
-    @contextlib.contextmanager
-    def on_the_test_connection():
-        yield conn
-
-    monkeypatch.setattr(web.app, "read_only_snapshot", on_the_test_connection)
-    client = TestClient(web.app.create_app("t"), base_url="http://127.0.0.1:8765")
-
+def get(api_client):
     def fetch(query=""):
-        r = client.get(f"/api/v1/review{query}", headers=HEADERS)
+        r = api_client.get(f"/api/v1/review{query}", headers=HEADERS)
         assert r.status_code == 200, r.text
         assert r.headers["cache-control"] == "no-store"
         return r.json()

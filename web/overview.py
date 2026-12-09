@@ -9,7 +9,6 @@ mean, so the two pages can't disagree. Plain data, no model output.
 """
 from __future__ import annotations
 
-import math
 from datetime import timedelta, tzinfo
 
 from sqlalchemy import text
@@ -18,19 +17,14 @@ from analytics.screening import DUE, OVERDUE
 from analytics.screening import for_user as screening_for_user
 from core import queries as q
 from core.health_summary import STALE_MONTHS, STALE_WATCH, UNVERIFIABLE_SQL, is_alarming, read_facts
-from safety.critical_values import LANGUAGES, load_thresholds, message_for
+from safety.critical_values import load_thresholds, message_for
 from safety.policy import DISCLAIMER
+from web.format import language
+from web.format import number as _number
 from web.review import review_queue
 from web.vitals import latest_diary
 
 WINDOW_DAYS = 30
-
-
-def _number(value) -> float | None:
-    if value is None:
-        return None
-    value = float(value)
-    return value if math.isfinite(value) else None
 
 
 def _marker_row(m: dict, names: dict) -> dict:
@@ -135,7 +129,7 @@ def overview(conn, lang: str = "en", tz: tzinfo | None = None,
     """`tz`: the browser's zone, in which a diary's days and its mornings and evenings are read,
     as on the Vitals page; None is the database's. `unknown_tz`: a zone the browser asked for that
     this server doesn't know; the database's is used instead, and the answer says so."""
-    lang = lang if lang in LANGUAGES else "en"
+    lang = language(lang)
     uid = q.user_id(conn)
     now = conn.execute(text("SELECT now()")).scalar()
     since = now - timedelta(days=WINDOW_DAYS)

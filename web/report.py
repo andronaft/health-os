@@ -26,7 +26,6 @@ day before for anyone west of Greenwich.
 """
 from __future__ import annotations
 
-import math
 from datetime import date, timedelta, tzinfo
 from zoneinfo import ZoneInfo
 
@@ -35,9 +34,10 @@ from sqlalchemy import text
 from analytics import rcv
 from core import queries as q
 from core.health_summary import read_facts
-from safety.critical_values import LANGUAGES
 from web import report_terms as terms
 from web import vitals
+from web.format import language
+from web.format import number as _number
 from web.zones import parse_tz  # noqa: F401  (re-exported for callers of this module)
 
 DEFAULT_SINCE_DAYS = 182      # no visit on record: the last six months
@@ -46,13 +46,6 @@ TREND_MIN_POINTS = 3
 TREND_YEARS = 5
 PENDING_DAYS = 3              # the ◌ line names the newest few days with unconfirmed values
 OUT_OF_RANGE = q.OUT_OF_RANGE
-
-
-def _number(value) -> float | None:
-    if value is None:
-        return None
-    value = float(value)
-    return value if math.isfinite(value) else None
 
 
 def parse_since(value: str | None) -> date | None:
@@ -274,7 +267,7 @@ def _trends(conn, uid, markers: list[dict], first: list[str], names: dict) -> li
 
 
 def report(conn, lang: str = "en", since: date | None = None, tz: tzinfo | None = None) -> dict:
-    lang = lang if lang in LANGUAGES else "en"
+    lang = language(lang)
     uid = q.user_id(conn)
     # the user's day, not UTC's: the browser's zone, else this machine's
     now = conn.execute(text("SELECT now()")).scalar().astimezone(tz)

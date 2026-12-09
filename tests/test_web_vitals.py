@@ -2,15 +2,12 @@
 watch's daily values aggregated in the database, a year of heatmap days. The protocol logic is
 tested on its own first (no database); the endpoint runs on the test's own connection, so
 everything stays in its rolled-back transaction. Made-up values and the fictional demo patient."""
-import contextlib
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import text
-from starlette.testclient import TestClient
 
-import web.app
 from core.services import get_or_create_channel_source, ingest_observation
 from seed.demo import WEARABLE_GAPS, bp_dated, bp_readings, load_demo
 from web.vitals import (
@@ -230,13 +227,8 @@ def test_training_load_needs_half_of_its_days():
 # ---- the endpoint ------------------------------------------------------------------------------------
 
 @pytest.fixture()
-def client(conn, monkeypatch):
-    @contextlib.contextmanager
-    def on_the_test_connection():
-        yield conn
-
-    monkeypatch.setattr(web.app, "read_only_snapshot", on_the_test_connection)
-    return TestClient(web.app.create_app("t"), base_url="http://127.0.0.1:8765")
+def client(api_client):
+    return api_client
 
 
 @pytest.fixture()

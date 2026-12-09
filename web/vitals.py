@@ -16,7 +16,6 @@ evening is this page's own choice, not the paper's (it gives no hours): MORNING 
 """
 from __future__ import annotations
 
-import math
 from collections import defaultdict
 from datetime import date, datetime, timedelta, tzinfo
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -25,7 +24,8 @@ from sqlalchemy import text
 
 from analytics import sustained as lasting
 from core import queries as q
-from safety.critical_values import LANGUAGES
+from web.format import language
+from web.format import number as _number
 from web.zones import parse_tz  # noqa: F401  (re-exported for callers of this module)
 
 WINDOWS = (7, 30, 90, 365, 1825)
@@ -65,13 +65,6 @@ HEATMAP_DAYS = 365
 # without the watch are unknown, not zero: a mean needs at least half of its days.
 LOAD_CODE = "intensity_minutes"
 ACUTE_DAYS, CHRONIC_DAYS = 7, 28
-
-
-def _number(value) -> float | None:
-    if value is None:
-        return None
-    value = float(value)
-    return value if math.isfinite(value) else None
 
 
 def window_days(days) -> int:
@@ -384,7 +377,7 @@ def _units(conn, codes) -> dict[str, str | None]:
 def vitals(conn, lang: str = "en", days=DEFAULT_WINDOW, tz: tzinfo | None = None) -> dict:
     """`tz`: the user's zone (the browser's), from parse_tz; None is the database's. Days, "today"
     and morning/evening are read in it."""
-    lang = lang if lang in LANGUAGES else "en"
+    lang = language(lang)
     days = window_days(days)
     bucket = bucket_for(days)
     day_zone = _db_zone(conn)

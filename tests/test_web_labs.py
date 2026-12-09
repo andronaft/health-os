@@ -2,14 +2,11 @@
 carries the range of its own form, pending values are sent apart and kept out of the trend and the
 baseline. The endpoints run on the test's own connection, so everything stays in its rolled-back
 transaction. Made-up values and the fictional demo patient only."""
-import contextlib
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from sqlalchemy import text
-from starlette.testclient import TestClient
 
-import web.app
 from core import queries as q
 from core.services import approve_staged, ingest_observation, stage_panel
 from seed.demo import load_demo
@@ -19,13 +16,8 @@ HEADERS = {"X-Health-OS-Token": "t"}
 
 
 @pytest.fixture()
-def client(conn, monkeypatch):
-    @contextlib.contextmanager
-    def on_the_test_connection():
-        yield conn
-
-    monkeypatch.setattr(web.app, "read_only_snapshot", on_the_test_connection)
-    return TestClient(web.app.create_app("t"), base_url="http://127.0.0.1:8765")
+def client(api_client):
+    return api_client
 
 
 @pytest.fixture()

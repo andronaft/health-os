@@ -1,7 +1,10 @@
 // The browser UI's logic that needs no browser: run by test_web.py with `node --test`. Made-up
 // values only.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import {
   chartRange, filterRows, formatDate, formatRange, formatValue, sortRows, statusKey, statusWord,
@@ -632,6 +635,14 @@ test("the range bar: a limit is above only when the limit itself is past the ran
   assert.equal(rangePosition(30, "<", 30, 400), "below");
   assert.equal(rangePosition(30, "<=", 30, 400), "unknown");
   assert.equal(rangePosition(500, "<", 30, 400), "unknown");
+});
+
+test("the range bar uses the same limit cases as compute_limit_status", () => {
+  const cases = JSON.parse(readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), "range_status.json"), "utf8"));
+  for (const c of cases) {
+    assert.equal(rangePosition(c.value, c.comparator, c.low, c.high), c.position, JSON.stringify(c));
+  }
 });
 
 test("the ruler's mark: ‼ and the word for a critical value, a chevron beside a limit", () => {

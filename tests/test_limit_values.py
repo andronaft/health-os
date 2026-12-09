@@ -1,7 +1,9 @@
 """Values printed as a limit (">600", "<10"): a number with its comparator, checked for critical
 values. As text they skipped the critical check and the "check impossible" flag alike, so a
 meter's HI glucose or platelets "<10" reached the review queue as an ordinary value."""
+import json
 from datetime import date
+from pathlib import Path
 
 import pytest
 
@@ -11,6 +13,8 @@ from core.health_summary import read_facts
 from core.normalize import compute_limit_status
 from core.services import _lab_limit, approve_staged, map_pending_observation, stage_panel
 from safety.critical_values import Threshold, evaluate_limit
+
+_RANGE_CASES = json.loads((Path(__file__).parent / "range_status.json").read_text())
 
 K = [Threshold("potassium", "mmol/L", 2.8, 6.0, "msg")]
 PLT = [Threshold("platelets", "10*9/L", 30.0, None, "msg")]
@@ -64,6 +68,12 @@ def test_a_limit_that_cannot_reach_a_critical_zone_is_fine():
 ])
 def test_a_limit_has_a_status_only_when_the_limit_decides_it(comparator, value, low, high, expected):
     assert compute_limit_status(comparator, value, low, high) == expected
+
+
+@pytest.mark.parametrize("case", _RANGE_CASES)
+def test_python_and_the_range_bar_agree_on_the_same_cases(case):
+    """status is stored (high/low/normal); position is what the bar draws (above/below/inside)."""
+    assert compute_limit_status(case["comparator"], case["value"], case["low"], case["high"]) == case["status"]
 
 
 def test_a_meters_hi_glucose_and_platelets_below_ten_are_critical(conn, user_id):

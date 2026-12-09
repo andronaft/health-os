@@ -1,7 +1,6 @@
 """GET /api/v1/food: the food diary over a window, with the same averages as nutrition_report. The
 endpoint runs on the test's own connection, so everything stays in its rolled-back transaction.
 Made-up meals and the fictional demo patient only."""
-import contextlib
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -18,16 +17,9 @@ HEADERS = {"X-Health-OS-Token": "t"}
 
 
 @pytest.fixture()
-def get(conn, monkeypatch):
-    @contextlib.contextmanager
-    def on_the_test_connection():
-        yield conn
-
-    monkeypatch.setattr(web.app, "read_only_snapshot", on_the_test_connection)
-    client = TestClient(web.app.create_app("t"), base_url="http://127.0.0.1:8765")
-
+def get(api_client):
     def fetch(query=""):
-        r = client.get(f"/api/v1/food{query}", headers=HEADERS)
+        r = api_client.get(f"/api/v1/food{query}", headers=HEADERS)
         assert r.status_code == 200, r.text
         assert r.headers["cache-control"] == "no-store"
         return r.json()

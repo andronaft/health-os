@@ -2,15 +2,12 @@
 its source, the review, the notes, the document and the panel. Only the user's own live rows; a
 pending value says it is pending. The endpoint runs on the test's own connection, so everything
 stays in its rolled-back transaction. Made-up values only."""
-import contextlib
 import uuid
 from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from sqlalchemy import text
-from starlette.testclient import TestClient
 
-import web.app
 from core import queries as q
 from core.services import (
     approve_staged,
@@ -23,13 +20,8 @@ HEADERS = {"X-Health-OS-Token": "t"}
 
 
 @pytest.fixture()
-def client(conn, monkeypatch):
-    @contextlib.contextmanager
-    def on_the_test_connection():
-        yield conn
-
-    monkeypatch.setattr(web.app, "read_only_snapshot", on_the_test_connection)
-    return TestClient(web.app.create_app("t"), base_url="http://127.0.0.1:8765")
+def client(api_client):
+    return api_client
 
 
 @pytest.fixture()

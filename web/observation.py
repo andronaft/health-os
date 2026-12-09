@@ -21,8 +21,9 @@ from sqlalchemy import text
 
 from core import queries as q
 from core.normalize import canonicalize_unit
-from safety.critical_values import LANGUAGES
-from web.labs import _conversions, _number, band
+from web.format import language
+from web.format import number as _number
+from web.labs import _conversions, band
 
 OTHERS_MAX = 200  # a panel is a form: a few dozen rows; the cap only keeps a bad import in check
 
@@ -98,7 +99,7 @@ def _others(conn, uid, panel_id, own_id, names: dict) -> list[dict]:
 def observation(conn, observation_id: str, lang: str = "en") -> dict | None:
     """One of the user's observations with where it came from; None if there is no such live row
     of theirs (a malformed id, another user's row, a deleted one)."""
-    lang = lang if lang in LANGUAGES else "en"
+    lang = language(lang)
     oid = _uuid(observation_id)
     uid = q.user_id(conn)
     if oid is None or uid is None:

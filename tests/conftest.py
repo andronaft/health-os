@@ -50,7 +50,9 @@ from core.db import engine  # noqa: E402 — must be imported after the redirect
 _ROOT = Path(__file__).resolve().parent.parent
 
 
-_DB_FIXTURES = {"conn", "user_id"}
+_DB_FIXTURES = {"conn", "user_id", "api_client"}
+API_HEADERS = {"X-Health-OS-Token": "t"}
+API_BASE = "http://127.0.0.1:8765"
 _db_down = False
 
 
@@ -119,6 +121,24 @@ def conn():
 def user_id(conn):
     from core.services import get_or_create_user
     return get_or_create_user(conn)
+
+
+@pytest.fixture()
+def api_client(conn, monkeypatch):
+    """The UI API on this test's rolled-back connection (reads and the one write, /shown)."""
+    import contextlib
+
+    from starlette.testclient import TestClient
+
+    import web.app
+
+    @contextlib.contextmanager
+    def on_the_test_connection():
+        yield conn
+
+    monkeypatch.setattr(web.app, "read_only_snapshot", on_the_test_connection)
+    monkeypatch.setattr(web.app, "write_connection", on_the_test_connection)
+    return TestClient(web.app.create_app("t"), base_url=API_BASE)
 
 
 @pytest.fixture(autouse=True)

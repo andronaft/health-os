@@ -7,23 +7,21 @@ deterministic sum check_medication_safety does, never an interaction or safety v
 """
 from __future__ import annotations
 
-import math
-from datetime import date, timedelta
+from datetime import date
 
 from sqlalchemy import text
 
 from core import queries as q
-from mcp_server.tools import _dose_mg
-from safety.critical_values import LANGUAGES
+from core.clinical import REVIEW_AFTER_DAYS, is_stale_active
 from safety.interactions import (
     PARACETAMOL_MAX_DAILY_MG,
     check_paracetamol_load,
+    dose_mg,
     is_paracetamol,
 )
+from web.format import language
+from web.format import number as _number
 
-# a diagnosis that is still active but has had no change recorded for this long is worth a look
-REVIEW_AFTER_DAYS = 730
-ACTIVE_CLINICAL = ("active", "recurrence", "relapse")
 VERIFICATION_ORDER = ("confirmed", "provisional", "differential", "suspected", "refuted")
 
 # health_timeline kind → the lane it is drawn in. Medications come from their own table as
@@ -37,13 +35,6 @@ LANES = {
     "vaccination": "vaccinations",
     "document": "documents",
 }
-
-
-def _number(value) -> float | None:
-    if value is None:
-        return None
-    value = float(value)
-    return value if math.isfinite(value) else None
 
 
 def _today(conn) -> date:
@@ -156,7 +147,7 @@ def _events(conn, uid, names: dict) -> list[dict]:
 
 
 def timeline(conn, lang: str = "en") -> dict:
-    lang = lang if lang in LANGUAGES else "en"
+    lang = language(lang)
     uid = q.user_id(conn)
     today = _today(conn)
     if uid is None:
@@ -206,7 +197,7 @@ def paracetamol(current: list[dict]) -> dict | None:
     if not products:
         return None
     load = check_paracetamol_load([
-        {"name": m["name"], "mg_per_dose": _dose_mg(m), "doses_per_day": m["times_per_day"]}
+        {"name": m["name"], "mg_per_dose": dose_mg(m), "doses_per_day": m["times_per_day"]}
         for m in products])
     return {"products": load.products, "mg_per_day": round(load.total_mg_per_day) or None,
             "missing_dose": load.missing_dose, "limit_mg": PARACETAMOL_MAX_DAILY_MG,
@@ -236,9 +227,9 @@ def medications(conn, lang: str = "en") -> dict:
 def needs_review(d: dict, today: date) -> bool:
     """Active, believed (not refuted) and with nothing recorded about it for 2+ years. A diagnosis
     is never updated in place (there is no tool for it), so its date is when it last changed."""
-    return (d["clinical_status"] in ACTIVE_CLINICAL and d["verification_status"] != "refuted"
-            and d["resolved_at"] is None
-            and d["diagnosed_at"] <= today - timedelta(days=REVIEW_AFTER_DAYS))
+    return is_stale_active(
+        clinical_status=d["clinical_status"], verification_status=d["verification_status"],
+        resolved_at=d["resolved_at"], diagnosed_at=d["diagnosed_at"], today=today)
 
 
 def diagnoses(conn, lang: str = "en") -> dict:

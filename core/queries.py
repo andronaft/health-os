@@ -288,15 +288,30 @@ def recent_events(conn, uid: str, limit: int) -> list[dict]:
     return [dict(r) for r in rows]
 
 
-def marker_names(conn, lang: str) -> dict[str, str]:
-    """code → name in `lang`; a marker without one falls back to English, then Ukrainian."""
+# view, code column — never interpolated from a caller string
+_NAME_VIEWS = {
+    "markers": ("v_observation_type_names", "type_code"),
+    "nutrients": ("v_nutrient_type_names", "nutrient_code"),
+}
+
+
+def typed_names(conn, kind: str, lang: str) -> dict[str, str]:
+    """code → name in `lang`; a code without one falls back to English, then Ukrainian."""
+    view, col = _NAME_VIEWS[kind]
     rows = conn.execute(
-        text("SELECT type_code, lang, name FROM v_observation_type_names "
-             "WHERE lang IN ('uk', 'en', :lang)"),
+        text(f"SELECT {col}, lang, name FROM {view} WHERE lang IN ('uk', 'en', :lang)"),
         {"lang": lang},
     ).all()
     rank = {"uk": 0, "en": 1, lang: 2}
     return {code: name for code, _, name in sorted(rows, key=lambda r: rank[r[1]])}
+
+
+def marker_names(conn, lang: str) -> dict[str, str]:
+    return typed_names(conn, "markers", lang)
+
+
+def nutrient_names(conn, lang: str) -> dict[str, str]:
+    return typed_names(conn, "nutrients", lang)
 
 
 def view_rows(conn, uid: str, name: str, limit: int = MAX_ROWS) -> dict:

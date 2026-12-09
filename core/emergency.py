@@ -28,11 +28,11 @@ from datetime import tzinfo
 from sqlalchemy import text
 
 from core import queries as q
+from core.clinical import ACTIVE_CLINICAL
+from core.lang import clamp
 
-LANGUAGES = ("en", "uk", "es")
 LAYOUTS = ("lock_screen", "nfc")
 FIELDS = ("conditions", "medications", "allergies", "blood_type", "emergency_contact", "notes")
-ACTIVE = ("active", "recurrence", "relapse")
 
 # User memory of NXP's NFC Forum Type 2 tags, in bytes: NTAG213/215/216 data sheet (NXP, Rev. 3.2,
 # 2 June 2015), §8.5 "Memory organization" — 144, 504 and 888 bytes. The NDEF message must fit in
@@ -267,7 +267,7 @@ def _read(conn, uid: str) -> dict:
                   AND verification_status IS DISTINCT FROM 'refuted'
                 ORDER BY (verification_status IS DISTINCT FROM 'confirmed'), diagnosed_at DESC,
                          diagnosis_name, id"""),
-        {"u": uid, "active": list(ACTIVE)}).mappings().all()
+        {"u": uid, "active": list(ACTIVE_CLINICAL)}).mappings().all()
     return {
         "profile": prof,
         # the most severe first; nothing is left out
@@ -296,7 +296,7 @@ def _lines(items: list[str], none: str) -> str:
 def build(conn, lang: str = "en", tz: tzinfo | None = None) -> dict:
     """The packet as data, both layouts rendered. `tz`: the user's zone for "as of" (default:
     this machine's — the server runs on the user's own computer)."""
-    lang = lang if lang in LANGUAGES else "en"
+    lang = clamp(lang)
     now = conn.execute(text("SELECT now()")).scalar().astimezone(tz)
     as_of = now.date()
     base = {"lang": lang, "as_of": as_of, "generated_at": now, "title": _t(lang, "nfc.title"),

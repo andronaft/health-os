@@ -77,6 +77,19 @@ def is_paracetamol(name: str | None, atc_code: str | None = None) -> bool:
     return bool(_PARACETAMOL_RE.search(fold(name)))
 
 
+def dose_mg(med: dict):
+    """One recorded dose in milligrams when the unit is mg or g; otherwise None.
+
+    Reads dose_amount / dose_unit (the medication row). A unit it cannot convert is missing,
+    never counted as 0 mg — that would understate the daily total.
+    """
+    unit = (med.get("dose_unit") or "").strip().lower()
+    amount = med.get("dose_amount")
+    if amount is None or unit not in ("mg", "g"):
+        return None
+    return float(amount) * (1000 if unit == "g" else 1)
+
+
 def same_product(a: str | None, b: str | None) -> bool:
     """Two names of one product: equal after folding and dropping spaces and punctuation
     ("Gelocatil 1 g" == "gelocatil 1g")."""

@@ -17,6 +17,11 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   `v_observations`).
 
 ### Changed
+- Shared rules live in one place: milligrams of a dose (`safety.interactions.dose_mg`, so the
+  browser UI no longer imports MCP internals), the three languages (`core.lang`), and which
+  diagnoses are still current / two years without a change (`core.clinical` — `check_data_quality`
+  uses the same cut as the record page). The range bar and `compute_limit_status` are checked
+  against one list of cases.
 - Visit report fits one A4 page (checked in English, Ukrainian and Spanish on the demo patient): the
   trend sparklines are a row of numbers, oldest first, with ↑ ↓ ‼ on values outside the form's
   range (it survives a photocopy and can be read aloud); "what changed" and the doctor's ruled notes

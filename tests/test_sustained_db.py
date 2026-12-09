@@ -1,15 +1,12 @@
 """Sustained deviations (#75) read from the database: the Vitals page, get_anomalies, the weekly
 report. The rules themselves are tested without a DB in test_sustained.py."""
-import contextlib
 import json
 from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import text
-from starlette.testclient import TestClient
 
-import web.app
 from analytics import sustained
 from analytics.weekly_report import build as weekly
 from core.db import engine
@@ -23,16 +20,9 @@ UTCZ = ZoneInfo("UTC")
 
 
 @pytest.fixture()
-def get(conn, monkeypatch):
-    @contextlib.contextmanager
-    def on_the_test_connection():
-        yield conn
-
-    monkeypatch.setattr(web.app, "read_only_snapshot", on_the_test_connection)
-    client = TestClient(web.app.create_app("t"), base_url="http://127.0.0.1:8765")
-
+def get(api_client):
     def fetch(query=""):
-        r = client.get(f"/api/v1/vitals{query}", headers=HEADERS)
+        r = api_client.get(f"/api/v1/vitals{query}", headers=HEADERS)
         assert r.status_code == 200, r.text
         return r.json()
 

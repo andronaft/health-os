@@ -3,8 +3,16 @@ import pytest
 from safety.interactions import (
     biotin_interference_warning,
     check_paracetamol_load,
+    dose_mg,
     refuse_interaction_query,
 )
+
+
+def test_a_gram_dose_is_counted_in_milligrams():
+    assert dose_mg({"dose_amount": 1, "dose_unit": "g"}) == 1000
+    assert dose_mg({"dose_amount": 500, "dose_unit": "mg"}) == 500
+    assert dose_mg({"dose_amount": 500, "dose_unit": "ml"}) is None
+    assert dose_mg({"dose_amount": None, "dose_unit": "mg"}) is None
 
 
 def test_refusal_is_explicit():

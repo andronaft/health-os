@@ -15,7 +15,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-LANGUAGES = ("en", "uk", "es")
+from core.lang import LANGUAGES, clamp
 
 # The Ukrainian text lives in critical_thresholds.message_uk (seed/data.py); the other languages
 # are here. A type without its own text gets the generic message in that language.
@@ -52,6 +52,7 @@ GENERIC = {
     "uk": "Критичне значення — зверніться до лікаря сьогодні.",
     "es": "Valor crítico — consulte hoy a un médico.",
 }
+assert set(GENERIC) == set(LANGUAGES)
 
 
 def message_for(type_code: str, message_uk: str | None, lang: str | None = None) -> str:
@@ -59,7 +60,7 @@ def message_for(type_code: str, message_uk: str | None, lang: str | None = None)
     if lang is None:
         from core.config import settings
         lang = settings.health_os_lang
-    lang = lang if lang in LANGUAGES else "en"
+    lang = clamp(lang)
     if lang == "uk":
         return message_uk or GENERIC["uk"]
     return MESSAGES.get(type_code, {}).get(lang) or GENERIC[lang]

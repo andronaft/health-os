@@ -6,9 +6,7 @@ from datetime import date, timedelta
 
 import pytest
 from sqlalchemy import text
-from starlette.testclient import TestClient
 
-import web.app
 from core import emergency
 from core.emergency import NFC_TAGS, build, ndef_size, nfc_budget, render_text
 from core.services import (
@@ -254,18 +252,12 @@ def test_mcp_as_of_is_the_day_in_health_os_tz(conn, patient, monkeypatch):
     assert "HEALTH_OS_TZ" in json.loads(tools.get_emergency_packet("nfc", "en"))["error"]
 
 
-def test_api_endpoint(conn, patient, monkeypatch):
-    @contextlib.contextmanager
-    def on_the_test_connection():
-        yield conn
-
-    monkeypatch.setattr(web.app, "read_only_snapshot", on_the_test_connection)
-    client = TestClient(web.app.create_app("t"), base_url="http://127.0.0.1:8765")
+def test_api_endpoint(patient, api_client):
     headers = {"X-Health-OS-Token": "t"}
-    r = client.get("/api/v1/emergency?lang=es&tz=Europe/Madrid", headers=headers)
+    r = api_client.get("/api/v1/emergency?lang=es&tz=Europe/Madrid", headers=headers)
     assert r.status_code == 200 and r.headers["cache-control"] == "no-store"
     data = r.json()
     assert data["lang"] == "es" and data["nfc"]["size"] > 0
     assert [f["key"] for f in data["lock_screen"]["fields"]][0] == "conditions"
-    assert client.get("/api/v1/emergency?tz=Mars/Base", headers=headers).status_code == 400
-    assert client.get("/api/v1/emergency").status_code == 403
+    assert api_client.get("/api/v1/emergency?tz=Mars/Base", headers=headers).status_code == 400
+    assert api_client.get("/api/v1/emergency").status_code == 403

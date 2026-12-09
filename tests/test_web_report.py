@@ -1,15 +1,12 @@
 """GET /api/v1/report (#60): the doctor-visit report's data, in the report's language, from approved
 values only, with "what changed" since a date. The endpoint runs on the test's own connection, so
 everything stays in its rolled-back transaction. Made-up values and the fictional demo patient only."""
-import contextlib
 import json
 from datetime import date, timedelta
 
 import pytest
 from sqlalchemy import text
-from starlette.testclient import TestClient
 
-import web.app
 import web.report
 import web.vitals
 from analytics import rcv
@@ -29,13 +26,8 @@ HEADERS = {"X-Health-OS-Token": "t"}
 
 
 @pytest.fixture()
-def client(conn, monkeypatch):
-    @contextlib.contextmanager
-    def on_the_test_connection():
-        yield conn
-
-    monkeypatch.setattr(web.app, "read_only_snapshot", on_the_test_connection)
-    return TestClient(web.app.create_app("t"), base_url="http://127.0.0.1:8765")
+def client(api_client):
+    return api_client
 
 
 @pytest.fixture()

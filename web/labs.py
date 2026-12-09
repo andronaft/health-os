@@ -10,7 +10,6 @@ same factor as its value; a range in a unit with no conversion is sent as unknow
 """
 from __future__ import annotations
 
-import math
 from collections import defaultdict
 
 from sqlalchemy import text
@@ -18,7 +17,8 @@ from sqlalchemy import text
 from analytics.baselines import baseline
 from core import queries as q
 from core.normalize import canonicalize_unit
-from safety.critical_values import LANGUAGES
+from web.format import language
+from web.format import number as _number
 
 LAB = "lab"
 ROW_POINTS = 6       # the table's row of numbers: the latest values of each marker
@@ -27,13 +27,6 @@ BASELINE_MIN = 5     # like analytics.baselines.check_anomaly: no "personal norm
 BASELINE_SIGMAS = 2
 TREND_DAYS = 1825    # get_trend's default window: the chat and the page give the same trend
 TREND_MIN_N = 5      # analytics.trends.trend's default: fewer values give no direction
-
-
-def _number(value) -> float | None:
-    if value is None:
-        return None
-    value = float(value)
-    return value if math.isfinite(value) else None
 
 
 def _day(at) -> str:
@@ -120,7 +113,7 @@ def _matrix(conn, uid, names: dict) -> dict:
 
 
 def lab_index(conn, lang: str = "en") -> dict:
-    lang = lang if lang in LANGUAGES else "en"
+    lang = language(lang)
     uid = q.user_id(conn)
     if uid is None:
         return {"markers": [], "pending": 0, "matrix": {"dates": [], "older_dates": 0, "rows": []}}
@@ -187,7 +180,7 @@ def band(row, canonical_unit: str | None, conversions: dict) -> dict | None:
 
 def lab_marker(conn, code: str, lang: str = "en") -> dict | None:
     """One marker's whole history for the detail chart; None if there is no such lab marker."""
-    lang = lang if lang in LANGUAGES else "en"
+    lang = language(lang)
     code = q.norm_code(code)
     kind = conn.execute(text(
         """SELECT id, canonical_unit, specimen, loinc_code FROM observation_types

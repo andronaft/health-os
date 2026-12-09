@@ -8,21 +8,14 @@ explicit instruction. Plain data, no model output.
 """
 from __future__ import annotations
 
-import math
 from collections import defaultdict
 
 from sqlalchemy import text
 
 from core import queries as q
 from core.health_summary import CHECK_IMPOSSIBLE_UNMAPPED_SQL, UNVERIFIABLE_SQL
-from safety.critical_values import LANGUAGES
-
-
-def _number(value) -> float | None:
-    if value is None:
-        return None
-    value = float(value)
-    return value if math.isfinite(value) else None
+from web.format import language
+from web.format import number as _number
 
 
 def _row(r, names: dict) -> dict:
@@ -41,7 +34,7 @@ def _alarming(row: dict) -> bool:
 
 
 def review_queue(conn, lang: str = "en") -> dict:
-    lang = lang if lang in LANGUAGES else "en"
+    lang = language(lang)
     uid = q.user_id(conn)
     if uid is None:
         return {"total": 0, "alarming": 0, "unmapped": 0, "sources": []}

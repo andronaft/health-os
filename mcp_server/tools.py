@@ -15,6 +15,7 @@ from sqlalchemy import text
 
 from analytics.screening import for_user as screening_for_user
 from core import queries as q
+from core.clinical import ACTIVE_CLINICAL, REVIEW_AFTER_DAYS
 from core.db import engine as rw_engine
 from core.db import readonly_engine as engine
 from core.health_summary import build
@@ -22,6 +23,7 @@ from core.queries import AGG_THRESHOLD_DAYS, MAX_DAYS, MAX_ROWS  # noqa: F401 �
 from core.queries import clamp_days as _days
 from core.queries import no_values_note as _no_values_note
 from core.queries import user_id as _user_id
+from safety.interactions import dose_mg as _dose_mg
 
 
 def get_health_summary() -> str:
@@ -93,10 +95,7 @@ def query_food(days: int = 7, meal_type: str = "") -> str:
         return json.dumps({"meals": out}, default=str, ensure_ascii=False)
 
 
-def query_nutrition(days: int = 7) -> str:
-    """"Healthiness" over N days: average daily intake of each nutrient, %RDA and flags
-    deficient (<70% of norm) / excess (>safe upper limit). For tracking vitamins/minerals,
-    sodium, sugar, saturated fats, etc. Same numbers as nutrition_report (one implementation)."""
+def _nutrition(days: int, *, full: bool) -> str:
     from analytics.nutrition import summarize
     days = _days(days)
     with engine.connect() as conn:
@@ -104,19 +103,22 @@ def query_nutrition(days: int = 7) -> str:
         if not uid:
             return json.dumps({"error": "no user"})
         s = summarize(conn, uid, days)
+    if full:
+        return json.dumps(s, default=str, ensure_ascii=False)
     return json.dumps({"days": days, "days_logged": s["days_logged"], "nutrients": s["nutrients"]},
                       default=str, ensure_ascii=False)
 
 
+def query_nutrition(days: int = 7) -> str:
+    """"Healthiness" over N days: average daily intake of each nutrient, %RDA and flags
+    deficient (<70% of norm) / excess (>safe upper limit). For tracking vitamins/minerals,
+    sodium, sugar, saturated fats, etc. Same numbers as nutrition_report (one implementation)."""
+    return _nutrition(days, full=False)
+
+
 def nutrition_report(days: int = 30) -> str:
     """"Healthiness" over N days: deficiencies/excesses (%RDA + flags) + food's link to wellbeing."""
-    from analytics.nutrition import summarize
-    days = _days(days)
-    with engine.connect() as conn:
-        uid = _user_id(conn)
-        if not uid:
-            return json.dumps({"error": "no user"})
-        return json.dumps(summarize(conn, uid, days), default=str, ensure_ascii=False)
+    return _nutrition(days, full=True)
 
 
 def list_meal_templates() -> str:
@@ -344,9 +346,12 @@ def check_data_quality() -> str:
         ).mappings().one()
         stale = conn.execute(
             text("""SELECT diagnosis_name, diagnosed_at FROM v_diagnoses
-                    WHERE user_id=:u AND clinical_status='active'
-                      AND diagnosed_at < :cut ORDER BY diagnosed_at"""),
-            {"u": uid, "cut": (datetime.now(UTC) - timedelta(days=730)).date()},
+                    WHERE user_id=:u
+                      AND clinical_status = ANY(:active)
+                      AND verification_status IS DISTINCT FROM 'refuted'
+                      AND diagnosed_at <= :cut ORDER BY diagnosed_at"""),
+            {"u": uid, "active": list(ACTIVE_CLINICAL),
+             "cut": (datetime.now(UTC) - timedelta(days=REVIEW_AFTER_DAYS)).date()},
         ).mappings().all()
 
     def rel_width(r):
@@ -467,14 +472,6 @@ def get_weekly_report() -> str:
 
 # ---------------------------------------------------------------- safety tools
 _BIOTIN_NAMES = ("biotin", "біотин", "биотин", "vitamin b7", "вітамін b7")
-
-
-def _dose_mg(med: dict):
-    unit = (med.get("dose_unit") or "").strip().lower()
-    amount = med.get("dose_amount")
-    if amount is None or unit not in ("mg", "g"):
-        return None
-    return float(amount) * (1000 if unit == "g" else 1)
 
 
 def medication_safety(current_meds: list[dict], paracetamol_products: list[dict] | None = None,

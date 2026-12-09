@@ -9,7 +9,6 @@ check is services.meal_time_note, the one log_meal answers with. Plain data, no 
 """
 from __future__ import annotations
 
-import math
 from collections import defaultdict
 
 from sqlalchemy import text
@@ -17,7 +16,8 @@ from sqlalchemy import text
 from analytics.nutrition import is_limit_only, summarize
 from core import queries as q
 from core.services import meal_time_note
-from safety.critical_values import LANGUAGES
+from web.format import language
+from web.format import number as _number
 
 DAY_CHOICES = (7, 30, 90)
 DEFAULT_DAYS = 30
@@ -38,19 +38,9 @@ def window_days(value) -> int:
     return max(1, min(days, MAX_DAYS))
 
 
-def _number(value) -> float | None:
-    if value is None:
-        return None
-    value = float(value)
-    return value if math.isfinite(value) else None
-
-
 def nutrient_names(conn, lang: str) -> dict[str, str]:
     """code → name in `lang`; a nutrient without one falls back to English, then Ukrainian."""
-    rows = conn.execute(text("SELECT nutrient_code, lang, name FROM v_nutrient_type_names "
-                             "WHERE lang IN ('uk', 'en', :lang)"), {"lang": lang}).all()
-    rank = {"uk": 0, "en": 1, lang: 2}
-    return {code: name for code, _, name in sorted(rows, key=lambda r: rank[r[1]])}
+    return q.nutrient_names(conn, lang)
 
 
 def _nutrients(conn, summary: dict, names: dict) -> list[dict]:
@@ -123,7 +113,7 @@ def _meals(conn, uid: str, days: int) -> tuple[list[dict], bool]:
 
 
 def food_page(conn, lang: str = "en", days=DEFAULT_DAYS) -> dict:
-    lang = lang if lang in LANGUAGES else "en"
+    lang = language(lang)
     days = window_days(days)
     window = {"days": days, "choices": list(DAY_CHOICES)}
     uid = q.user_id(conn)

@@ -95,6 +95,7 @@ export const verificationNote = (verification) => {
   return t(key) === key ? "" : t(key);
 };
 
+// same statuses as core.clinical.ACTIVE_CLINICAL
 const ACTIVE = new Set(["active", "recurrence", "relapse"]);
 /** Active, and believed: a refuted diagnosis left with the default "active" status is not. */
 export const isActive = (d) => ACTIVE.has(d.clinical_status) && d.verification_status !== "refuted";

@@ -1,7 +1,6 @@
 """GET /api/v1/timeline, /medications, /diagnoses, /habits (#57): the medical record as recorded.
 The endpoints run on the test's own connection, so everything stays in its rolled-back transaction.
 Made-up values and the fictional demo patient only."""
-import contextlib
 from datetime import date, timedelta
 
 import pytest
@@ -25,16 +24,9 @@ TODAY = date.today()
 
 
 @pytest.fixture()
-def get(conn, monkeypatch):
-    @contextlib.contextmanager
-    def on_the_test_connection():
-        yield conn
-
-    monkeypatch.setattr(web.app, "read_only_snapshot", on_the_test_connection)
-    client = TestClient(web.app.create_app("t"), base_url="http://127.0.0.1:8765")
-
+def get(api_client):
     def fetch(page, query=""):
-        r = client.get(f"/api/v1/{page}{query}", headers=HEADERS)
+        r = api_client.get(f"/api/v1/{page}{query}", headers=HEADERS)
         assert r.status_code == 200, r.text
         assert r.headers["cache-control"] == "no-store"
         return r.json()
