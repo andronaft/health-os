@@ -32,6 +32,7 @@ from core.services import stop_medication as _svc_stop_medication
 from core.services import update_habit as _svc_update_habit
 from core.services import update_meal as _svc_update_meal
 from core.services import update_medication as _svc_update_medication
+from core.shown import mark_shown_to_doctor as _svc_mark_shown
 from safety.alerts import send_critical_alert
 
 
@@ -307,6 +308,29 @@ def map_pending_observation(observation_id: str, type_code: str,
         uid = get_or_create_user(conn)
         out = _svc_map_pending(conn, uid, observation_id, type_code,
                                learn_synonym=learn_synonym, alerter=send_critical_alert)
+    return _j(out)
+
+
+def mark_shown_to_doctor(observation_ids: list[str], shown_on: str = "",
+                         visit_id: str = "") -> str:
+    """Record that the user showed these confirmed values to a doctor. ONLY on an explicit
+    instruction that they showed them — never because a visit exists on the timeline."""
+    bad = [_bad_uuid("observation_id", i, "get_open_results") for i in (observation_ids or [])]
+    err = next((m for m in bad if m), None)
+    if err:
+        return _j({"error": err})
+    if visit_id:
+        err = _bad_uuid("visit_id", visit_id, "the visit on the timeline")
+        if err:
+            return _j({"error": err})
+    if shown_on:
+        err = _bad_date("shown_on", shown_on)
+        if err:
+            return _j({"error": err})
+    with engine.begin() as conn:
+        uid = get_or_create_user(conn)
+        out = _svc_mark_shown(conn, uid, observation_ids, shown_on=shown_on or None,
+                              visit_id=visit_id or None)
     return _j(out)
 
 

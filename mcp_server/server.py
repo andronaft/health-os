@@ -270,7 +270,8 @@ def get_open_results(days: int = 36500) -> str:
     """Lab results still waiting for a follow-up: every lab marker whose latest approved value is
     out of range (low/high/critical) with nothing approved measuring it since, oldest first,
     with since when it has been out of range (values_in_a_row) and whether a newer value is
-    awaiting review. Use for "did anything abnormal never get re-checked?" and before a doctor
+    awaiting review. Values the person marked as shown to a doctor are in `shown_to_doctor`,
+    not `open`. Use for "did anything abnormal never get re-checked?" and before a doctor
     visit. Say "not re-measured in the system since <date>", never how soon to re-test: that is
     the doctor's call. days: how far back to look (default: all time)."""
     return tools.get_open_results(days)
@@ -617,6 +618,18 @@ def map_pending_observation(observation_id: str, type_code: str,
     (learn_synonym) remembers the printed name so future panels map it automatically. Refuses a
     type whose unit dimension doesn't fit. The row stays PENDING; approve separately."""
     return write_tools.map_pending_observation(observation_id, type_code, learn_synonym)
+
+
+@mcp.tool(annotations=WRITE_IDEMPOTENT)
+@_db_guard
+def mark_shown_to_doctor(observation_ids: list[str], shown_on: str = "",
+                         visit_id: str = "") -> str:
+    """Record that the user showed these confirmed lab values to a doctor. ONLY when they
+    say they showed them — never because a visit exists, never on pending values.
+    observation_ids from get_open_results (or the value's id); shown_on YYYY-MM-DD (default:
+    the visit's day, or today); visit_id optional, the visit they name. This is "shown", not
+    "the doctor agreed" or "the doctor saw it"."""
+    return write_tools.mark_shown_to_doctor(observation_ids, shown_on, visit_id)
 
 
 @mcp.tool(annotations=APPROVE)

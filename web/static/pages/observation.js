@@ -90,6 +90,37 @@ function otherValue(row) {
     rangeBarElement(row, { pending: row.pending }));
 }
 
+function localISODate(d = new Date()) {
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${d.getFullYear()}-${m}-${day}`;
+}
+
+function shownAction(data) {
+  if (data.pending || data.shown_on) return null;
+  return el("p", { class: "obs-shown" },
+    el("button", { type: "button", onclick: (event) => markThis(data.id, event.currentTarget) },
+      t("obs.shown.mark")),
+    " ",
+    el("span", { class: "quiet" }, t("obs.shown.note")));
+}
+
+async function markThis(id, button) {
+  button.disabled = true;
+  try {
+    await api("shown", { method: "POST", body: { observation_ids: [id], shown_on: localISODate() } });
+  } catch (err) {
+    button.disabled = false;
+    const parent = button.parentElement;
+    if (parent && !parent.querySelector("[data-shown-error]")) {
+      parent.append(el("p", { class: "quiet", "data-shown-error": "1" },
+        err instanceof ApiError ? explain(err) : t("obs.shown.error")));
+    }
+    return;
+  }
+  await load(id);
+}
+
 function content(data) {
   const others = data.panel?.others ?? [];
   const canonicalRange = canonicalRangeText(data);
@@ -117,6 +148,7 @@ function content(data) {
     part(t("obs.chain.title"),
       el("ol", { class: "stamp-chain" }, ...stampChain(data).map((info) => el("li", {}, stamp(info)))),
       line(chainNote(data), "quiet"),
+      shownAction(data),
       line(t("obs.doc.label", { doc: documentText(data.document) })),
       data.panel ? line(t("obs.panel.label", { panel: panelText(data.panel) })) : line(t("obs.panel.none"))),
     data.notes && part(t("obs.notes.title"), el("p", { class: "obs-notes" }, data.notes)),

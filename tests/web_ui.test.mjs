@@ -199,12 +199,17 @@ test("a form awaiting review is one line, and a doctor visit after a value is as
   assert.equal(pencilLine({ facility: null, document: null, panel_date: null, staged_at: "2026-11-30T10:00:00+00:00", total: 1 }),
     "source not named · 2026-11-30 · values read by the machine: 1");
   const rows = [
-    { name: "A", visit_after: "2026-10-24T00:00:00+00:00" },
-    { name: "B", visit_after: "2026-10-24T00:00:00+00:00" },
-    { name: "C", visit_after: null },
+    { id: "a", name: "A", visit_after: "2026-10-24T00:00:00+00:00", visit_id: "v1" },
+    { id: "b", name: "B", visit_after: "2026-10-24T00:00:00+00:00", visit_id: "v1" },
+    { id: "c", name: "C", visit_after: null },
   ];
-  assert.deepEqual(visitQuestions(rows), ["A doctor visit followed on 2026-10-24. Did you show these there: A, B?"]);
-  assert.deepEqual(visitQuestions([rows[0]]), ["A doctor visit followed on 2026-10-24. Did you show A there?"]);
+  const many = visitQuestions(rows);
+  assert.equal(many.length, 1);
+  assert.equal(many[0].text, "A doctor visit followed on 2026-10-24. Did you show these there: A, B?");
+  assert.deepEqual(many[0].ids, ["a", "b"]);
+  assert.equal(many[0].visit_id, "v1");
+  const one = visitQuestions([rows[0]]);
+  assert.equal(one[0].text, "A doctor visit followed on 2026-10-24. Did you show A there?");
   assert.deepEqual(visitQuestions([rows[2]]), []);
   // many separately logged values would bury the page: five forms, then a count
   const sources = Array.from({ length: 7 }, (_, i) => ({ source_id: String(i), total: 1 }));
@@ -715,8 +720,12 @@ test("the drawer's chain of stamps: a pending value is never stamped as confirme
   // entered by hand and waiting: the pencil, "not confirmed yet"
   const hand = stampChain({ review: { ...stored, channel: "manual", status: "pending" }, pending: true, panel: null });
   assert.deepEqual(hand, [{ state: "read", by: null, date: "2026-01-01", source: { kind: "hand" } }]);
-  // nothing in the record says a value was shown to a doctor: no chain ever has the seal
+  // nothing in the record says a value was shown to a doctor: no chain has the seal
   assert.ok(![chain, slipped, hand].flat().some((s) => s.state === "shown"));
+  const shown = stampChain({ review: approved, pending: false, panel, shown_on: "2026-10-21" });
+  assert.deepEqual(shown.at(-1), { state: "shown", date: "2026-10-21" });
+  assert.ok(!stampChain({ review: approved, pending: true, panel, shown_on: "2026-10-21" })
+    .some((s) => s.state === "shown"));
   assert.equal(sourceOf({ panel: null, document: { title: "scan" }, review: { channel: "fax" } }).kind, "form");
   assert.equal(sourceOf({ panel: null, document: null, review: { channel: "fax" } }), null);
 });

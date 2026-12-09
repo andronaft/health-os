@@ -22,7 +22,7 @@ restart: stop start
 logs:
 	@docker compose logs -f
 
-# Browser UI on 127.0.0.1 only (read-only); opens a tab with this run's session link.
+# Browser UI on 127.0.0.1 only; opens a tab with this run's session link.
 ui:
 	@uv run python -m web
 

@@ -1,5 +1,6 @@
-"""web/: the local browser UI server — Host check, session token, CSP, GET only (#50) — and the
-frame every page shares: its files, tokens, words and the vendored ECharts (#53)."""
+"""web/: the local browser UI server — Host check, session token, CSP, GET only except
+POST /api/v1/shown (#50) — and the frame every page shares: its files, tokens, words and the
+vendored ECharts (#53)."""
 import hashlib
 import re
 import shutil

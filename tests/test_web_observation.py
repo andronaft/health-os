@@ -69,6 +69,7 @@ def test_an_approved_value_with_its_conversion_range_review_and_panel(conn, user
     oid = _id(conn, staged["panel_id"], "Glucose")
     data = get(f"observations/{oid}")
     assert data["id"] == oid and data["code"] == "glucose" and data["pending"] is False
+    assert data["shown_on"] is None
     assert data["raw_name"] == "Glucose"
     assert data["printed"] == {"value": 99, "comparator": None, "text": None, "unit": "mg/dL"}
     conv = data["canonical"]

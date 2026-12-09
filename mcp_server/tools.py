@@ -194,15 +194,25 @@ def get_open_results(days: int = MAX_DAYS) -> str:
         if not uid:
             return _no_user_error()
         out = q.open_results(conn, uid, days)
-    rows = [{k: v for k, v in r.items() if k not in ("newer_pending", "id")}
-            | {"newer_result_awaiting_review": r["newer_pending"]} for r in out["open"]]
+
+    def row(r):
+        shown = r["shown_on"]
+        return {k: v for k, v in r.items() if k not in ("newer_pending", "shown_on")} | {
+            "newer_result_awaiting_review": r["newer_pending"],
+            "shown_to_doctor_on": shown.isoformat() if hasattr(shown, "isoformat") else shown,
+        }
+
+    rows = [row(r) for r in out["open"]]
     return json.dumps({
-        "open": rows,
+        "open": [r for r in rows if not r["shown_to_doctor_on"]],
+        "shown_to_doctor": [r for r in rows if r["shown_to_doctor_on"]],
         "lab_markers_seen": out["lab_markers_seen"],
         "note": ("Each marker's latest APPROVED value is out of range and nothing approved has "
                  "measured it since; streak = how many values in a row were out of range. A "
                  "newer value awaiting review is not a fact yet, so its number is left out. "
-                 "Only what has been entered: a re-test done elsewhere is not known here."),
+                 "Values the person marked as shown to a doctor leave `open` (they are in "
+                 "`shown_to_doctor`) until a newer approved result. Only what has been entered: "
+                 "a re-test done elsewhere is not known here."),
     }, default=str, ensure_ascii=False)
 
 
@@ -431,9 +441,13 @@ def prepare_doctor_visit(specialty: str = "") -> str:
         "recent_abnormal": [dict(r) for r in abnormal],
         # recent_abnormal includes values re-measured in range since; these were not
         "still_out_of_range": [
-            {"code": r["type_code"], "status": r["status"], "measured_at": r["at"],
-             "out_of_range_since": r["since"], "values_in_a_row": r["streak"],
-             "newer_result_awaiting_review": r["newer_pending"]} for r in still_open],
+            {"id": str(r["id"]), "code": r["type_code"], "status": r["status"],
+             "measured_at": r["at"], "out_of_range_since": r["since"],
+             "values_in_a_row": r["streak"],
+             "newer_result_awaiting_review": r["newer_pending"],
+             "shown_to_doctor_on": (r["shown_on"].isoformat()
+                                    if getattr(r["shown_on"], "isoformat", None) else r["shown_on"])}
+            for r in still_open],
         "screening_due": due,
         "pending_review_count": pending,
         "disclaimer": "This is a preparation package, not a diagnosis. Discuss with a doctor.",

@@ -4,7 +4,7 @@
 // block with nothing to say is left out rather than shown with a zero: on a quiet day the page is
 // short, and that is right.
 
-import { api } from "../api.js";
+import { ApiError, api, explain } from "../api.js";
 import { el, formatDate, formatRange, formatValue, statusPill } from "../components.js";
 import { valueButton } from "./observation.js";
 import { LANG, t } from "../strings.js";
@@ -121,13 +121,46 @@ function countsLine({ coverage }) {
   return el("p", { class: "today-counts" }, [sentence, ...rest].join(" · "));
 }
 
+async function markShown(question, view, button) {
+  button.disabled = true;
+  button.textContent = t("overview.out.shown_saving");
+  try {
+    const body = {
+      observation_ids: question.ids,
+      shown_on: String(question.date).slice(0, 10),
+    };
+    if (question.visit_id) body.visit_id = question.visit_id;
+    await api("shown", { method: "POST", body });
+  } catch (err) {
+    button.disabled = false;
+    button.textContent = t("overview.out.shown_yes");
+    const note = button.parentElement;
+    if (note && !note.querySelector("[data-shown-error]")) {
+      note.append(el("p", { class: "quiet", "data-shown-error": "1" },
+        err instanceof ApiError ? explain(err) : t("overview.out.shown_error")));
+    }
+    return;
+  }
+  if (view?.isConnected) await render(view);
+}
+
+function loopQuestion(question, view) {
+  return el("div", { class: "today-loop" },
+    el("p", {}, question.text),
+    el("p", {},
+      el("button", { type: "button", onclick: (event) => markShown(question, view, event.currentTarget) },
+        t("overview.out.shown_yes")),
+      " ",
+      el("span", { class: "quiet" }, t("overview.out.shown_note"))));
+}
+
 // what is still open: out of range, overdue, not checked for long — each only when there is one
-function openBlock(data) {
+function openBlock(data, view) {
   const { out_of_range: out, screening, not_checked: stale } = data.attention;
   return section("open", t("overview.open.title"),
     countsLine(data),
     out.length > 0 && el("ul", { class: "plain today-lines" }, ...out.map(outRow)),
-    ...visitQuestions(out).map((line) => el("p", {}, line)),
+    ...visitQuestions(out).map((question) => loopQuestion(question, view)),
     screening.overdue.length > 0 && el("p", {},
       t("overview.screening.overdue", { n: screening.overdue.length }), " ",
       screening.overdue.map((row) =>
@@ -174,5 +207,5 @@ export async function render(view) {
   const data = await api(`overview?${query}`);
   if (!view.isConnected) return;
   view.replaceChildren(el("div", { class: "overview" },
-    ...todayBlocks(data).map((block) => BLOCKS[block](data))));
+    ...todayBlocks(data).map((block) => BLOCKS[block](data, view))));
 }

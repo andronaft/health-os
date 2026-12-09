@@ -85,7 +85,7 @@ export function sourceOf({ panel, document: doc, review }) {
  * - ◌ when the machine read it from a form (with the day it was read), or while it is not confirmed;
  * - ● once it is confirmed: "by you" with the row's own approval day when the record has one,
  *   else "stored as confirmed" with no date (a value stored approved had no separate review);
- * - ◉ never yet: nothing in the record says a value was shown to a doctor, so none is drawn.
+ * - ◉ when the person recorded that they showed it to a doctor (`shown_on`); never inferred.
  * The source goes on the first stamp. A pending value is never stamped as confirmed.
  */
 export function stampChain(data) {
@@ -98,6 +98,9 @@ export function stampChain(data) {
   if (!pending) {
     const you = review.reviewed_by === "human";
     chain.push({ state: "approved", by: you ? "you" : null, date: you ? review.approved_at : null });
+  }
+  if (!pending && data.shown_on) {
+    chain.push({ state: "shown", date: data.shown_on });
   }
   chain[0].source = source;
   return chain;

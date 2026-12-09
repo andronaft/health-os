@@ -1,4 +1,4 @@
-// The session token and the read-only JSON API of the local server.
+// The session token and the JSON API of the local server (GET, plus POST /shown).
 
 import { t } from "./strings.js";
 
@@ -51,11 +51,15 @@ export class ApiError extends Error {
 
 const TIMEOUT_MS = 10000;
 
-export async function api(path) {
+export async function api(path, { method = "GET", body } = {}) {
   let res;
   try {
+    const headers = token ? { [TOKEN_HEADER]: token } : {};
+    if (body !== undefined) headers["content-type"] = "application/json";
     res = await fetch(`/api/v1/${path}`, {
-      headers: token ? { [TOKEN_HEADER]: token } : {},
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
       cache: "no-store",
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });

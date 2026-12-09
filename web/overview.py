@@ -43,16 +43,18 @@ def _marker_row(m: dict, names: dict) -> dict:
 
 def _out_row(m: dict, names: dict, still_open: dict | None, visits: list) -> dict:
     """An out-of-range marker, and for a lab one since when it has been out of range in a row and
-    whether a newer value of it waits for review (q.open_results). `visit_after`: the first doctor
-    visit on the timeline after the value, a question for the user (did they show it?), not a fact
-    that a doctor saw it."""
+    whether a newer value of it waits for review (q.open_results). `visit_after` / `visit_id`: the
+    first doctor visit on the timeline after the value, a question for the user (did they show
+    it?), not a fact that a doctor saw it. Values already marked shown are left off Today."""
     # by date: a visit has a day, not an hour, and a date-only value sits at its local midnight
-    after = [v for v in visits if v > m["effective_at"].date()]
+    after = [v for v in visits if v["date"] > m["effective_at"].date()]
+    first = min(after, key=lambda v: v["date"]) if after else None
     return {**_marker_row(m, names),
             "since": still_open["since"] if still_open else None,
             "streak": still_open["streak"] if still_open else None,
             "newer_pending": bool(still_open and still_open["newer_pending"]),
-            "visit_after": min(after) if after else None}
+            "visit_after": first["date"] if first else None,
+            "visit_id": first["id"] if first else None}
 
 
 def _pending_row(p, names: dict) -> dict:
@@ -147,10 +149,12 @@ def overview(conn, lang: str = "en", tz: tzinfo | None = None,
     # the count is among the markers whose own form gives a range: a critical value with no range
     # on its form is in the critical block, not in "N of M with a range"
     ranged = [m for m in markers if m["ref_min"] is not None or m["ref_max"] is not None]
-    visits = conn.execute(text(
-        """SELECT visit_date FROM doctor_visits
+    visits = [{"id": str(r["id"]), "date": r["visit_date"]} for r in conn.execute(text(
+        """SELECT id, visit_date FROM doctor_visits
            WHERE user_id = :u AND deleted_at IS NULL AND visit_date <= current_date
-           ORDER BY visit_date"""), {"u": uid}).scalars().all()
+           ORDER BY visit_date"""), {"u": uid}).mappings()]
+    shown = {str(oid) for (oid,) in conn.execute(text(
+        "SELECT observation_id FROM observation_shown WHERE user_id = :u"), {"u": uid})}
     bp = latest_diary(conn, uid, tz)
     bp["unknown_tz"] = unknown_tz
 
@@ -176,7 +180,7 @@ def overview(conn, lang: str = "en", tz: tzinfo | None = None,
             "disclaimer": DISCLAIMER,
             "pending": _pencil(conn, lang),
             "out_of_range": [_out_row(m, names, still_open.get(m["type_code"]), visits)
-                             for m in out_of_range],
+                             for m in out_of_range if str(m["id"]) not in shown],
             "screening": _screening(conn, uid),
             "not_checked": {
                 "months": STALE_MONTHS,
