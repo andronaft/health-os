@@ -6,6 +6,16 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+### Added
+- Closed loop: you can record that you showed confirmed values to a doctor. The ◉ stamp
+  ("shown to a doctor", never "seen by") is stored in the record, appears in the value drawer,
+  and those values leave Today's "still open" list until a newer approved result. Today asks
+  after a visit and has a Yes button; the drawer has the same action without a visit. One POST
+  (`/api/v1/shown`) is the UI's only write — it does not create medical facts. New MCP tool
+  `mark_shown_to_doctor` (41 tools), only on an explicit instruction that you showed them.
+  A pending value cannot be marked. Migration 0018 (`observation_shown`, `shown_on` on
+  `v_observations`).
+
 ### Changed
 - Visit report fits one A4 page (checked in English, Ukrainian and Spanish on the demo patient): the
   trend sparklines are a row of numbers, oldest first, with ↑ ↓ ‼ on values outside the form's

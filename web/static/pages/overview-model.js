@@ -49,16 +49,26 @@ export function outNote({ streak, since, newer_pending: newer }) {
 /**
  * A doctor visit came after out-of-range values: asked once per visit, as a question. The record
  * knows the visit, not whether the values were shown there, still less what the doctor made of it.
+ * Each item has the sentence, the observation ids and the visit to send if the person says yes.
  */
 export function visitQuestions(rows) {
   const byVisit = new Map();
   for (const row of rows) {
-    if (!row.visit_after) continue;
-    const date = formatDate(row.visit_after);
-    byVisit.set(date, [...(byVisit.get(date) ?? []), row.name]);
+    if (!row.visit_after || !row.id) continue;
+    const key = row.visit_id || row.visit_after;
+    const cur = byVisit.get(key) ?? {
+      date: row.visit_after, visit_id: row.visit_id ?? null, ids: [], names: [],
+    };
+    cur.ids.push(row.id);
+    cur.names.push(row.name);
+    byVisit.set(key, cur);
   }
-  return [...byVisit].map(([date, names]) =>
-    t(names.length === 1 ? "overview.out.visit_after_one" : "overview.out.visit_after_many", { date, names: names.join(", ") }));
+  return [...byVisit.values()].map((group) => ({
+    ...group,
+    text: t(group.names.length === 1 ? "overview.out.visit_after_one" : "overview.out.visit_after_many", {
+      date: formatDate(group.date), names: group.names.join(", "),
+    }),
+  }));
 }
 
 /** A row's name; a marker the system doesn't recognize keeps its wording from the form, in quotes. */

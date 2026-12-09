@@ -206,7 +206,7 @@ def open_results(conn, uid: str, days: int = MAX_DAYS) -> dict:
         text(
             """WITH ranked AS (
                     SELECT id, type_code, effective_at, value_numeric, comparator, value_text,
-                           unit, ref_min, ref_max, status,
+                           unit, ref_min, ref_max, status, shown_on,
                            row_number() OVER (PARTITION BY type_code
                                               ORDER BY effective_at DESC, id) AS rn
                     FROM v_observations
@@ -218,7 +218,7 @@ def open_results(conn, uid: str, days: int = MAX_DAYS) -> dict:
                            ) AS break_rn, count(*) AS n
                     FROM ranked GROUP BY type_code)
                SELECT l.id, l.type_code, l.effective_at AS at, l.value_numeric, l.comparator,
-                      l.value_text, l.unit, l.ref_min, l.ref_max, l.status,
+                      l.value_text, l.unit, l.ref_min, l.ref_max, l.status, l.shown_on,
                       COALESCE(r.break_rn - 1, r.n) AS streak,
                       s.effective_at AS since,
                       EXISTS (SELECT 1 FROM v_observations_pending p

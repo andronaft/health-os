@@ -133,6 +133,7 @@ def test_the_demo_markers_add_up(demo, get):
     assert rows["vitamin_d"]["newer_pending"] is True  # the demo's newer vitamin D is pending
     # the demo's check-up visit came after the cholesterol results: Today asks if they were shown
     assert rows["ldl"]["visit_after"] is not None and rows["ldl"]["visit_after"] > rows["ldl"]["at"]
+    assert rows["ldl"]["visit_id"]
 
 
 # ---- pending values never look like facts --------------------------------------------------------

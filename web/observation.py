@@ -109,6 +109,7 @@ def observation(conn, observation_id: str, lang: str = "en") -> dict | None:
                   o.value_text, o.unit, o.value_canonical, o.ref_min, o.ref_max, o.status,
                   o.result_status, o.review_status, o.notes, o.created_at,
                   o.panel_id::text AS panel_id,
+                  shown.shown_on,
                   s.channel, s.review_status AS source_review_status, s.reviewed_at,
                   s.reviewed_by, s.created_at AS staged_at,
                   p.panel_date, p.panel_type, p.row_count_in_document, p.rows_extracted,
@@ -128,6 +129,7 @@ def observation(conn, observation_id: str, lang: str = "en") -> dict | None:
            LEFT JOIN facilities f ON f.id = p.facility_id
            LEFT JOIN documents d ON d.id = COALESCE(p.document_id, s.document_id)
                                 AND d.user_id = o.user_id AND d.deleted_at IS NULL
+           LEFT JOIN observation_shown shown ON shown.observation_id = o.id
            WHERE o.id = :id AND o.user_id = :u AND o.deleted_at IS NULL"""),
         {"id": oid, "u": uid}).mappings().first()
     if row is None:
@@ -164,6 +166,7 @@ def observation(conn, observation_id: str, lang: str = "en") -> dict | None:
         "status": row["status"],
         "result_status": row["result_status"],
         "pending": pending,
+        "shown_on": row["shown_on"],
         "review": {
             "status": row["review_status"],
             "channel": row["channel"],

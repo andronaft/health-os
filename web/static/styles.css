@@ -948,6 +948,15 @@ details > summary:hover {
   margin-top: var(--space-1);
 }
 
+.today-loop {
+  margin-top: var(--space-3);
+  max-width: 65ch;
+}
+
+.today-loop p + p {
+  margin-top: var(--space-2);
+}
+
 .today-mark {
   color: var(--fg);
 }
@@ -2476,6 +2485,10 @@ details > summary:hover {
 .stamp-chain li {
   position: relative;
   padding-block: 0.25rem;
+}
+
+.obs-shown {
+  margin-top: var(--space-2);
 }
 
 .stamp-chain li + li::before {

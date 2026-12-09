@@ -1,11 +1,13 @@
-"""The browser UI's web app: static pages + a read-only JSON API, for this machine only.
+"""The browser UI's web app: static pages + a JSON API, for this machine only.
 
 Health data, so the server is strict even though it only listens on 127.0.0.1:
 - the Host header must be 127.0.0.1/localhost — a page on another site can't reach the API by
   pointing its own domain at 127.0.0.1 (DNS rebinding);
 - every /api request carries the session token printed at start-up, so another local process
   or browser tab without it gets 403;
-- GET only, a strict Content-Security-Policy, no external scripts, fonts or requests.
+- GET only, except POST /api/v1/shown (the person recording that they showed confirmed values
+  to a doctor — not a new medical fact, and never inferred);
+- a strict Content-Security-Policy, no external scripts, fonts or requests.
 """
 from __future__ import annotations
 
@@ -28,8 +30,10 @@ from starlette.responses import FileResponse, JSONResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
+from core import queries as q
 from core.db import engine
 from core.emergency import build as read_emergency
+from core.shown import mark_shown_to_doctor
 from web.food import food_page
 from web.labs import lab_index, lab_marker
 from web.observation import observation as read_observation
@@ -150,6 +154,13 @@ def read_only_snapshot():
         yield conn
 
 
+@contextlib.contextmanager
+def write_connection():
+    """The one write the UI is allowed: recording that confirmed values were shown to a doctor."""
+    with engine.begin() as conn:
+        yield conn
+
+
 def _read(request, build):
     """Run build(conn, lang) on a read-only snapshot; None from it is a 404. The handlers that
     call this are not async: Starlette runs them in a thread, so a query can't block others."""
@@ -254,6 +265,30 @@ def observation(request):
         conn, request.path_params["id"], lang))
 
 
+async def shown(request):
+    """POST /api/v1/shown: the person says they showed these confirmed values to a doctor.
+    Body: {observation_ids, shown_on?, visit_id?}."""
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"error": "JSON body required"}, status_code=400)
+    if not isinstance(body, dict):
+        return JSONResponse({"error": "JSON object required"}, status_code=400)
+    try:
+        with write_connection() as conn:
+            uid = q.user_id(conn)
+            if not uid:
+                return JSONResponse({"error": "no user"}, status_code=400)
+            out = mark_shown_to_doctor(
+                conn, uid, body.get("observation_ids"),
+                shown_on=body.get("shown_on"), visit_id=body.get("visit_id"))
+    except OperationalError:
+        return JSONResponse({"error": "database unreachable"}, status_code=503)
+    if "error" in out:
+        return JSONResponse(out, status_code=400)
+    return ApiResponse(out)
+
+
 def create_app(token: str) -> Starlette:
     if not token:
         raise ValueError("a session token is required")
@@ -275,6 +310,7 @@ def create_app(token: str) -> Starlette:
         Route("/api/v1/emergency", emergency, methods=["GET"]),  # the emergency packet (#74)
         # where a value comes from: the drawer
         Route("/api/v1/observations/{id}", observation, methods=["GET"]),
+        Route("/api/v1/shown", shown, methods=["POST"]),
         Mount("/static", StaticFiles(directory=STATIC), name="static"),
     ]
     return Starlette(routes=routes, middleware=[
