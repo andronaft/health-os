@@ -1,0 +1,34 @@
+{
+  "title": "health-os: local-first personal health record over MCP",
+  "description": "<p>Labs, medications, diagnoses, wearables and a food log in your own PostgreSQL, exposed to any MCP client through guarded tools with deterministic safety checks.</p><p>Project page: <a href=\"https://zhukovskyi.space/tools/health-os/\">https://zhukovskyi.space/tools/health-os/</a></p>",
+  "upload_type": "software",
+  "creators": [
+    {
+      "name": "Zhukovskyi, Andrii"
+    }
+  ],
+  "license": "AGPL-3.0-or-later",
+  "keywords": [
+    "personal-health-record",
+    "mcp",
+    "mcp-server",
+    "local-first",
+    "postgresql",
+    "self-hosted",
+    "privacy",
+    "health"
+  ],
+  "related_identifiers": [
+    {
+      "identifier": "https://zhukovskyi.space/tools/health-os/",
+      "relation": "isDocumentedBy",
+      "resource_type": "publication-other",
+      "scheme": "url"
+    },
+    {
+      "identifier": "https://github.com/andronaft/health-os",
+      "relation": "isSupplementTo",
+      "scheme": "url"
+    }
+  ]
+}
