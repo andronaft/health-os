@@ -1,0 +1,15 @@
+cff-version: 1.2.0
+title: "health-os: local-first personal health record over MCP"
+message: "If you use this software, please cite it like this."
+type: software
+authors:
+  - given-names: Andrii
+    family-names: Zhukovskyi
+    website: "https://zhukovskyi.space/"
+abstract: "Labs, medications, diagnoses, wearables and a food log in your own PostgreSQL, exposed to any MCP client through guarded tools with deterministic safety checks."
+version: 0.4.0
+date-released: 2026-11-20
+license: AGPL-3.0-or-later
+url: "https://zhukovskyi.space/tools/health-os/"
+repository-code: "https://github.com/andronaft/health-os"
+keywords: [personal-health-record, mcp, mcp-server, local-first, postgresql, self-hosted, privacy, health]
