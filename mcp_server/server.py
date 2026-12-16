@@ -167,6 +167,20 @@ def nutrition_report(days: int = 30) -> str:
 
 @mcp.tool(annotations=READ)
 @_db_guard
+def salt_and_blood_pressure(days: int = 90) -> str:
+    """Salt and potassium from the food diary next to home blood pressure, over N days (default
+    90). Per day with at least 2 meals logged: sodium, potassium (mg) and their molar Na/K ratio
+    (WHO reference about 1), paired with the mean of the NEXT day's complete approved home
+    readings. With 10+ paired days it compares the days after higher- and lower-sodium days
+    (median split) and gives Spearman's rho; with fewer it says so and compares nothing. An
+    ASSOCIATION over the user's own days, never cause and effect: say so, give the number of
+    paired days, and send any diet or treatment change to a doctor. For blood pressure by the
+    home protocol use the Vitals page; for intake alone use query_nutrition."""
+    return tools.salt_and_blood_pressure(days)
+
+
+@mcp.tool(annotations=READ)
+@_db_guard
 def list_meal_templates() -> str:
     """Saved templates for frequent meals (for quick log_from_template)."""
     return tools.list_meal_templates()

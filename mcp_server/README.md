@@ -66,6 +66,7 @@ trend over 2 years", "what is pending review", "what did I eat this week and wha
 | get_emergency_packet | lock-screen Medical ID fields or NFC-tag text (size vs NTAG213/215/216, never cut), approved data only, en/uk/es |
 | get_weekly_report | deterministic weekly report |
 | query_food / query_nutrition / nutrition_report | food log, daily nutrients vs RDA, deficiency/excess analytics |
+| salt_and_blood_pressure | sodium, potassium and Na/K ratio from the food diary next to the next day's home blood pressure (association only, 10+ paired days) |
 | list_meal_templates | saved frequent meals |
 | search | full-text (+ optional semantic) search over document narratives |
 | list_pending_reviews | review queue (NOT approved — never cited as fact) |

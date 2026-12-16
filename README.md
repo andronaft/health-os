@@ -30,9 +30,10 @@ schedules are deterministic code, not LLM judgement.
   own baseline (`get_anomalies`), a screening calendar, a weekly report, a doctor-visit brief.
   Risk calculators (SCORE2, ASCVD, FRAX) so far only enforce their validated age range; the
   formulas aren't implemented yet.
-- **Food log** — meals with a 41-nutrient profile, %RDA, deficiency/excess flags, meal templates.
+- **Food log** — meals with a 41-nutrient profile, %RDA, deficiency/excess flags, meal templates;
+  salt and potassium next to home blood pressure (`salt_and_blood_pressure`, an association only).
 - **Devices** — Apple Health export and Garmin import.
-- **41 MCP tools + server instructions** — the safety rules are sent to every client on connect;
+- **42 MCP tools + server instructions** — the safety rules are sent to every client on connect;
   see [mcp_server/README.md](mcp_server/README.md). You can record that you showed a confirmed
   value to a doctor (`mark_shown_to_doctor`); that is "shown", not that the doctor agreed.
 
