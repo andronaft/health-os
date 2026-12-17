@@ -119,6 +119,36 @@ def nutrition_report(days: int = 30) -> str:
         return json.dumps(summarize(conn, uid, days), default=str, ensure_ascii=False)
 
 
+def _user_tz():
+    """HEALTH_OS_TZ as a ZoneInfo (None when unset); raises ValueError for a bad name."""
+    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+    from core.config import settings
+
+    zone = settings.health_os_tz.strip()
+    try:
+        return ZoneInfo(zone) if zone else None
+    except (ZoneInfoNotFoundError, ValueError) as e:
+        raise ValueError(f"HEALTH_OS_TZ={settings.health_os_tz!r} is not a time zone name; use "
+                         "an IANA name such as Europe/Madrid, or leave it empty") from e
+
+
+def salt_and_blood_pressure(days: int = 90) -> str:
+    """Sodium/potassium from the food diary next to the next day's home blood pressure."""
+    from analytics.salt_bp import build as salt_bp
+
+    days = _days(days)
+    try:
+        tz = _user_tz()
+    except ValueError as e:
+        return json.dumps({"error": str(e)})
+    with engine.connect() as conn:
+        uid = _user_id(conn)
+        if not uid:
+            return _no_user_error()
+        return json.dumps(salt_bp(conn, uid, days, tz), default=str, ensure_ascii=False)
+
+
 def list_meal_templates() -> str:
     """Saved templates for frequent meals (for quick log_from_template)."""
     with engine.connect() as conn:
@@ -557,22 +587,16 @@ def check_medication_safety(paracetamol_products: list[dict] | None = None,
 
 def get_emergency_packet(layout: str = "lock_screen", lang: str = "en") -> str:
     """The emergency packet (#74) for the lock screen or an NFC tag, from approved data only."""
-    from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
-
-    from core.config import settings
     from core.emergency import LAYOUTS, build, render_text
 
     if layout not in LAYOUTS:
         return json.dumps({"error": f"layout must be one of {', '.join(LAYOUTS)}"})
     # "as of" is the user's day: HEALTH_OS_TZ, else this process's zone (UTC in Docker)
-    # (web/zones.py reads the browser's ?tz= the same way; web/ is not in the wheel)
-    zone = settings.health_os_tz.strip()
+    # (web/zones.py reads the browser's ?tz= the same way)
     try:
-        tz = ZoneInfo(zone) if zone else None
-    except (ZoneInfoNotFoundError, ValueError):
-        return json.dumps({"error": f"HEALTH_OS_TZ={settings.health_os_tz!r} is not a time zone "
-                                    "name; use an IANA name such as Europe/Madrid, or leave it "
-                                    "empty"})
+        tz = _user_tz()
+    except ValueError as e:
+        return json.dumps({"error": str(e)})
     # main login in a read-only transaction: user_profile is not exposed to the readonly role
     with rw_engine.connect() as conn:
         conn.execute(text("SET TRANSACTION READ ONLY"))

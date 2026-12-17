@@ -6,7 +6,23 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+## [0.5.0] — 2026-12-17
+
+The browser UI grows from a preview into the whole record: Vitals, Food, the medical-record
+pages, the doctor-visit sheet, the emergency packet, three stamps for where a value comes from
+and the "paper and ink" design; you can record that you showed values to a doctor; salt and
+potassium are put next to home blood pressure.
+
 ### Added
+- `salt_and_blood_pressure` (MCP tool, 42 tools): sodium and potassium from the food diary
+  next to home blood pressure, over 90 days by default. Each day with at least 2 meals logged
+  gives sodium, potassium and their molar Na/K ratio (WHO 2012: under 2 g sodium and at least
+  3.51 g potassium a day, a ratio of about 1, shown as a reference), paired with the mean of the
+  NEXT day's complete approved home readings. With 10 or more paired days it compares the days
+  after higher- and lower-sodium days (a median split) and gives Spearman's rho with a word for
+  its size; with fewer it says how many it needs and compares nothing. It is an association over
+  your own days and says so: diary amounts are estimates, and sleep, stress, alcohol, medicines
+  and the time of measurement are not taken into account (`analytics/salt_bp.py`).
 - Closed loop: you can record that you showed confirmed values to a doctor. The ◉ stamp
   ("shown to a doctor", never "seen by") is stored in the record, appears in the value drawer,
   and those values leave Today's "still open" list until a newer approved result. Today asks
@@ -15,118 +31,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   `mark_shown_to_doctor` (41 tools), only on an explicit instruction that you showed them.
   A pending value cannot be marked. Migration 0018 (`observation_shown`, `shown_on` on
   `v_observations`).
-
-### Changed
-- Visit report fits one A4 page (checked in English, Ukrainian and Spanish on the demo patient): the
-  trend sparklines are a row of numbers, oldest first, with ↑ ↓ ‼ on values outside the form's
-  range (it survives a photocopy and can be read aloud); "what changed" and the doctor's ruled notes
-  sit side by side, the notes as tall as the column; the name line sits beside the title; print is
-  8.5 pt with the methods' small print in two columns.
-- Today shows the patient's own words, "What I want the doctor to hear", right after any critical
-  value, from the same box as the visit report (kept in this browser only); unwritten, it says so
-  and links to the report.
-- Labs on a phone: each row of the marker and values tables is a card (heading · value), so the
-  status and the form's range are on screen without scrolling the table sideways.
-- Browser UI: a design pass over every page. One token set in `styles.css` (type and spacing
-  scales, radii, elevation, colour roles; links and focus in teal so blue only ever means "low"),
-  one card, table, pill, empty-state and section-header style for all pages, a sticky tinted
-  header on long tables, tabular numbers, one segmented switch for the Food period and the Vitals
-  window, a gentler loading state (none with reduced motion). The menu is grouped (Today /
-  Results / Record / Tools) and marks the current page; on a phone it folds into a one-line header
-  that names the page. Charts share one ECharts theme drawn from the same tokens in both themes.
-- Browser UI: paper and ink. Working screens are warm paper written in ink, the dark theme a warm
-  "night archive"; there is no accent colour (links, focus and the current page are ink, replacing
-  the teal above), no green for "in range", no card shadows, and chart series are ink and greys.
-  Red is kept for critical values alone: the allergy box is an ink frame, the NFC "does not fit"
-  is ink with its ✕ on a grey meter, the privacy and "worth checking" blocks are neutral, and the
-  wallet card's red cross is now a black band with the words. The visit sheet stays white in the
-  dark theme. A mark ("pencil to ink") in the menu and, for the first time, a favicon.
-- Visit report: a sheet a doctor can trust on paper. In the order a doctor reads it: the patient's
-  own words first, then ⚠ allergies, medicines | diagnoses, home blood pressure, results out of
-  range, what changed, and ruled "Notes from the visit" (no "seen by" or signature line). Every
-  lab value has a Source column (the lab and the date of its form, from the panel that very value is
-  on, so two forms of one day never swap labs) with ● for confirmed; a status is a mark and a bold word (↑ high, ↓ low, ‼↑ critical high, the critical
-  row in an ink frame) and the trend charts are ink and grey, so a black-and-white copy keeps them. A ◌
-  line says how many values are still unconfirmed, from which days, and that they are not on the
-  sheet. Home blood pressure is the Vitals page's own ESH summary of the latest diary (a mean only
-  when the protocol was followed) against the 135/85 home threshold. The name is a blank line to
-  write by hand unless "Print my name on the sheet" is ticked; the name is typed on the page and
-  kept in this browser only.
-- Visit report: the Spanish and Ukrainian sheets are no longer half English. The patient's own
-  entries are put into the sheet's language by a small hand-written dictionary
-  (`web/report_terms.py`): a diagnosis by its ICD-10 code's title (CIE-10-ES / МКХ-10) when the name entered agrees with
-  the code (else the name as entered), medicines
-  by active substance, common allergens and reactions; anything it doesn't know is printed in
-  quotes with a line saying it is as the patient wrote it. A "for: …" naming a diagnosis on record
-  reads as that diagnosis, with its "suspected" or "resolved" mark. A test renders every text of the sheet in es and uk and fails if any
-  word fell back to English. Ukrainian lines no longer end in a double full stop after "р.".
-- Browser UI: the home page says less. In order, and each block only when it has something to
-  say: critical values, a missing date of birth or sex, allergies (always: "none known" is worth
-  knowing too), one line per form awaiting review ("Demo Lab · date · values read by the machine:
-  2", at most five, no numbers), what is still open (out-of-range values one line each, with how
-  long they have been out; an overdue screening or a long-unchecked marker; once per doctor visit
-  that followed them, the question whether they were shown there), home blood pressure, and one
-  line on what the critical-value rules checked in the last 30 days and what they never check
-  (blood pressure, the watch, food). The count is now "Out of range: 3 of 9 markers that have a
-  range on their form" instead of "6 of 24 recorded markers in range"; both numbers count only
-  markers whose form gives a range (a critical value without one is in the critical block). The profile card,
-  diagnoses, medications, habits, the heart-rate, HRV, sleep and weight tiles, the events table
-  and the sections that only said zero are gone from it. On the demo the page went from 2151 px
-  to one 900 px screen at 1440 px wide, and is 1311 px on a 375 × 812 phone. Screenings due with
-  no record of being done stay, folded into one line with their count. `/api/v1/overview` drops
-  `tiles`, `events`, `diagnoses`, `medications`, `habits` and the pending rows, and takes `?tz=`
-  like the Vitals page; a zone the server doesn't know is no error there (the page with the
-  critical values must answer): the database's zone is used and the blood-pressure block says so. The menu's "For the doctor" group (visit report, emergency) now
-  comes right after Today; the "Tools" group is gone.
-
-### Fixed
-- Browser UI: the home page showed home blood pressure as a plain 7-day mean (135/84 on the demo)
-  while the Vitals page showed 134/83 by the ESH protocol (first day left out, morning and evening
-  readings only), against the 135/85 threshold. The home page now shows the Vitals page's own
-  figure: the newest diary from `web/vitals.py` (`latest_diary`), with its dates and the
-  threshold, and no figure at all for a diary that did not follow the protocol.
-- Labs pages: the form's ruler and a row of numbers. The marker table's sparkline is replaced by
-  the latest approved values as numbers, oldest first, with the month and year of the first and
-  the last at the edges, the latest in bold and ┊ before a value that came more than 9 months
-  after the one before ("06·24 2.9 3.1 3.3 3.5 ┊ 3.8 10·26"); a "…" when there are older values,
-  and the row's unit when the latest form printed another. Status is a shape and a word — ▲ high,
-  ▼ low, ● in range in grey with no pill, ‼ critical in a ring, ◌ pending, "no range" when the form
-  had none — with colour only out of range and red only for critical. The range bar is now the
-  form's ruler (also in the overview and the value drawer): a hairline with the range as a grey
-  band edged at each printed limit, an open side fading out, the value as ▲▼●‼◌ on it. On a
-  marker's chart the range is a grey band that steps where the next form's range differs, an open
-  side fades and is labelled with its limit; points are ink, shaped by status, coloured only out of
-  range; fewer than 3 values are not joined by a line; the chart repaints on a theme switch. The
-  panel matrix runs oldest to newest, left to right, with no coloured cell fills. The "Values"
-  column is folded into the row of numbers (`/api/v1/labs` sends `history` and `history_unit`
-  instead of `spark`).
-
-### Fixed
-- Labs tables on a phone: a screen-reader text inside a cell escaped the table's scrolling frame
-  and widened the whole page past the screen; the frame now contains it, so only the table
-  scrolls sideways (the marker column stays in view). With the demo record the marker table
-  now fits a 1440 px window without scrolling (column headings may wrap).
-- Browser UI: three stamps say who put a value down — ◌ "read by the machine" (or "not confirmed
-  yet" for one entered by hand), ● "confirmed by you" (or "stored as confirmed" when no review is on
-  record, never dated then), ◉ "shown to a doctor". Each is an SVG shape hidden from screen readers
-  plus words read as one sentence, e.g. "confirmed by you on 27 November, from the Demo Lab form",
-  in English, Ukrainian and Spanish (`stamp()` in `components.js`). The value drawer's "Review" and
-  "Source" parts are now one chain of stamps, oldest first; a value awaiting review carries ◌
-  instead of italics and a dashed underline. The privacy blur keeps a stamp's word readable and
-  blurs its date and source. ◉ is drawn nowhere yet: nothing in the record says a value was shown
-  to a doctor.
-- Browser UI: the review queue in plain words, for someone who has never seen health-os. It says
-  what the page is, names each waiting form by its lab and date with its ◌ stamp, says where the
-  original is (this page cannot show it), asks to check the number, the unit and the date of every
-  line (each in its own column, numbers in plain type), and gives the sentence to send the
-  assistant once every line matches, with a Copy button. The sentence names the staging by its id
-  and the date the assistant's list shows, so two forms of one day can't be mixed up. What to do
-  when the machine did not recognize a test is said too, and so is what can't be done yet: nothing
-  corrects or removes a waiting value, so a line that doesn't match stays unconfirmed. The page
-  stays read-only. The channel and MCP tool names moved under "Technical details". Dates on the
-  stamps are the browser's day: the database sends times in UTC.
-
-### Added
 - Emergency packet (#74): `core/emergency.py` builds, from approved data only and with no model,
   what a paramedic can read without unlocking the phone — allergies with reaction and severity
   (unverified ones included and marked), current medications with dose, active diagnoses (a
@@ -210,8 +114,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   with Garmin's RMSSD-based HRV) as daily values. With no workout recorded at all, the result
   and the page say that step-free exercise can't be told from sitting still. The demo has a
   weekly ride and gym session.
-
-### Added
 - Browser UI: the Vitals page (#56). Home blood pressure is checked against the ESH home
   monitoring protocol (Parati et al., J Hypertens 2021;39:1742–1767): each run of reading days is
   a diary; the latest one says how many days had 2 morning and 2 evening readings and whether the
@@ -234,8 +136,6 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   existing database.
 - The demo patient has three home blood pressure diaries (two followed, one not) and a year of
   daily watch values.
-
-### Added
 - Browser UI: the Food page (preview), for the last 7, 30 or 90 days of the food diary. It says
   on how many of those days meals were logged, and that the amounts are estimates when they are.
   Tiles give the average per logged day of energy, protein, carbohydrates, fat, fibre, sugar and
@@ -249,6 +149,114 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
   averages and flags are `nutrition_report`'s (`analytics.nutrition.summarize`); meal times are
   sent as wall-clock times, so the browser can't move a meal into another day. Read-only: meals
   are logged and fixed through the MCP client. New read-only `GET /api/v1/food?days=N`.
+
+### Changed
+- Visit report fits one A4 page (checked in English, Ukrainian and Spanish on the demo patient): the
+  trend sparklines are a row of numbers, oldest first, with ↑ ↓ ‼ on values outside the form's
+  range (it survives a photocopy and can be read aloud); "what changed" and the doctor's ruled notes
+  sit side by side, the notes as tall as the column; the name line sits beside the title; print is
+  8.5 pt with the methods' small print in two columns.
+- Today shows the patient's own words, "What I want the doctor to hear", right after any critical
+  value, from the same box as the visit report (kept in this browser only); unwritten, it says so
+  and links to the report.
+- Labs on a phone: each row of the marker and values tables is a card (heading · value), so the
+  status and the form's range are on screen without scrolling the table sideways.
+- Browser UI: a design pass over every page. One token set in `styles.css` (type and spacing
+  scales, radii, elevation, colour roles; links and focus in teal so blue only ever means "low"),
+  one card, table, pill, empty-state and section-header style for all pages, a sticky tinted
+  header on long tables, tabular numbers, one segmented switch for the Food period and the Vitals
+  window, a gentler loading state (none with reduced motion). The menu is grouped (Today /
+  Results / Record / Tools) and marks the current page; on a phone it folds into a one-line header
+  that names the page. Charts share one ECharts theme drawn from the same tokens in both themes.
+- Browser UI: paper and ink. Working screens are warm paper written in ink, the dark theme a warm
+  "night archive"; there is no accent colour (links, focus and the current page are ink, replacing
+  the teal above), no green for "in range", no card shadows, and chart series are ink and greys.
+  Red is kept for critical values alone: the allergy box is an ink frame, the NFC "does not fit"
+  is ink with its ✕ on a grey meter, the privacy and "worth checking" blocks are neutral, and the
+  wallet card's red cross is now a black band with the words. The visit sheet stays white in the
+  dark theme. A mark ("pencil to ink") in the menu and, for the first time, a favicon.
+- Visit report: a sheet a doctor can trust on paper. In the order a doctor reads it: the patient's
+  own words first, then ⚠ allergies, medicines | diagnoses, home blood pressure, results out of
+  range, what changed, and ruled "Notes from the visit" (no "seen by" or signature line). Every
+  lab value has a Source column (the lab and the date of its form, from the panel that very value is
+  on, so two forms of one day never swap labs) with ● for confirmed; a status is a mark and a bold word (↑ high, ↓ low, ‼↑ critical high, the critical
+  row in an ink frame) and the trend charts are ink and grey, so a black-and-white copy keeps them. A ◌
+  line says how many values are still unconfirmed, from which days, and that they are not on the
+  sheet. Home blood pressure is the Vitals page's own ESH summary of the latest diary (a mean only
+  when the protocol was followed) against the 135/85 home threshold. The name is a blank line to
+  write by hand unless "Print my name on the sheet" is ticked; the name is typed on the page and
+  kept in this browser only.
+- Visit report: the Spanish and Ukrainian sheets are no longer half English. The patient's own
+  entries are put into the sheet's language by a small hand-written dictionary
+  (`web/report_terms.py`): a diagnosis by its ICD-10 code's title (CIE-10-ES / МКХ-10) when the name entered agrees with
+  the code (else the name as entered), medicines
+  by active substance, common allergens and reactions; anything it doesn't know is printed in
+  quotes with a line saying it is as the patient wrote it. A "for: …" naming a diagnosis on record
+  reads as that diagnosis, with its "suspected" or "resolved" mark. A test renders every text of the sheet in es and uk and fails if any
+  word fell back to English. Ukrainian lines no longer end in a double full stop after "р.".
+- Browser UI: the home page says less. In order, and each block only when it has something to
+  say: critical values, a missing date of birth or sex, allergies (always: "none known" is worth
+  knowing too), one line per form awaiting review ("Demo Lab · date · values read by the machine:
+  2", at most five, no numbers), what is still open (out-of-range values one line each, with how
+  long they have been out; an overdue screening or a long-unchecked marker; once per doctor visit
+  that followed them, the question whether they were shown there), home blood pressure, and one
+  line on what the critical-value rules checked in the last 30 days and what they never check
+  (blood pressure, the watch, food). The count is now "Out of range: 3 of 9 markers that have a
+  range on their form" instead of "6 of 24 recorded markers in range"; both numbers count only
+  markers whose form gives a range (a critical value without one is in the critical block). The profile card,
+  diagnoses, medications, habits, the heart-rate, HRV, sleep and weight tiles, the events table
+  and the sections that only said zero are gone from it. On the demo the page went from 2151 px
+  to one 900 px screen at 1440 px wide, and is 1311 px on a 375 × 812 phone. Screenings due with
+  no record of being done stay, folded into one line with their count. `/api/v1/overview` drops
+  `tiles`, `events`, `diagnoses`, `medications`, `habits` and the pending rows, and takes `?tz=`
+  like the Vitals page; a zone the server doesn't know is no error there (the page with the
+  critical values must answer): the database's zone is used and the blood-pressure block says so. The menu's "For the doctor" group (visit report, emergency) now
+  comes right after Today; the "Tools" group is gone.
+- Labs pages: the form's ruler and a row of numbers. The marker table's sparkline is replaced by
+  the latest approved values as numbers, oldest first, with the month and year of the first and
+  the last at the edges, the latest in bold and ┊ before a value that came more than 9 months
+  after the one before ("06·24 2.9 3.1 3.3 3.5 ┊ 3.8 10·26"); a "…" when there are older values,
+  and the row's unit when the latest form printed another. Status is a shape and a word — ▲ high,
+  ▼ low, ● in range in grey with no pill, ‼ critical in a ring, ◌ pending, "no range" when the form
+  had none — with colour only out of range and red only for critical. The range bar is now the
+  form's ruler (also in the overview and the value drawer): a hairline with the range as a grey
+  band edged at each printed limit, an open side fading out, the value as ▲▼●‼◌ on it. On a
+  marker's chart the range is a grey band that steps where the next form's range differs, an open
+  side fades and is labelled with its limit; points are ink, shaped by status, coloured only out of
+  range; fewer than 3 values are not joined by a line; the chart repaints on a theme switch. The
+  panel matrix runs oldest to newest, left to right, with no coloured cell fills. The "Values"
+  column is folded into the row of numbers (`/api/v1/labs` sends `history` and `history_unit`
+  instead of `spark`).
+- Browser UI: three stamps say who put a value down — ◌ "read by the machine" (or "not confirmed
+  yet" for one entered by hand), ● "confirmed by you" (or "stored as confirmed" when no review is on
+  record, never dated then), ◉ "shown to a doctor". Each is an SVG shape hidden from screen readers
+  plus words read as one sentence, e.g. "confirmed by you on 27 November, from the Demo Lab form",
+  in English, Ukrainian and Spanish (`stamp()` in `components.js`). The value drawer's "Review" and
+  "Source" parts are now one chain of stamps, oldest first; a value awaiting review carries ◌
+  instead of italics and a dashed underline. The privacy blur keeps a stamp's word readable and
+  blurs its date and source. ◉ is drawn nowhere yet: nothing in the record says a value was shown
+  to a doctor.
+- Browser UI: the review queue in plain words, for someone who has never seen health-os. It says
+  what the page is, names each waiting form by its lab and date with its ◌ stamp, says where the
+  original is (this page cannot show it), asks to check the number, the unit and the date of every
+  line (each in its own column, numbers in plain type), and gives the sentence to send the
+  assistant once every line matches, with a Copy button. The sentence names the staging by its id
+  and the date the assistant's list shows, so two forms of one day can't be mixed up. What to do
+  when the machine did not recognize a test is said too, and so is what can't be done yet: nothing
+  corrects or removes a waiting value, so a line that doesn't match stays unconfirmed. The page
+  stays read-only. The channel and MCP tool names moved under "Technical details". Dates on the
+  stamps are the browser's day: the database sends times in UTC.
+
+### Fixed
+- Browser UI: the home page showed home blood pressure as a plain 7-day mean (135/84 on the demo)
+  while the Vitals page showed 134/83 by the ESH protocol (first day left out, morning and evening
+  readings only), against the 135/85 threshold. The home page now shows the Vitals page's own
+  figure: the newest diary from `web/vitals.py` (`latest_diary`), with its dates and the
+  threshold, and no figure at all for a diary that did not follow the protocol.
+- Labs tables on a phone: a screen-reader text inside a cell escaped the table's scrolling frame
+  and widened the whole page past the screen; the frame now contains it, so only the table
+  scrolls sideways (the marker column stays in view). With the demo record the marker table
+  now fits a 1440 px window without scrolling (column headings may wrap).
 
 ## [0.4.0] — 2026-11-20
 
