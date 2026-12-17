@@ -6,7 +6,7 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
-## [0.5.0] — 2026-12-16
+## [0.5.0] — 2026-12-17
 
 The browser UI grows from a preview into the whole record: Vitals, Food, the medical-record
 pages, the doctor-visit sheet, the emergency packet, three stamps for where a value comes from
