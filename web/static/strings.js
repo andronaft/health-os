@@ -524,7 +524,7 @@ const EN = {
   "review.col.date": "Date",
   "review.col.range": "Range on the form",
   "review.col.note": "Look out",
-  "review.col.notes": "Why it is back",
+  "review.col.notes": "What happened to it",
   "review.printed_as": "on the form: “{name}”",
   "review.line.critical": "Beyond an alarm limit: don't wait for this check, see the top of the Overview.",
   "review.line.unit": "The machine doesn't know this unit, so it couldn't check the number against the alarm limits. Look at it yourself.",
