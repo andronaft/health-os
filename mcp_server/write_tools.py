@@ -24,9 +24,11 @@ from core.services import (
     stage_panel,
     upsert_profile,
 )
+from core.services import correct_pending_observation as _svc_correct_pending
 from core.services import delete_meal as _svc_delete_meal
 from core.services import log_from_template as _svc_log_from_template
 from core.services import map_pending_observation as _svc_map_pending
+from core.services import reject_pending_observation as _svc_reject_pending
 from core.services import save_meal_template as _svc_save_meal_template
 from core.services import stop_medication as _svc_stop_medication
 from core.services import update_habit as _svc_update_habit
@@ -308,6 +310,36 @@ def map_pending_observation(observation_id: str, type_code: str,
         uid = get_or_create_user(conn)
         out = _svc_map_pending(conn, uid, observation_id, type_code,
                                learn_synonym=learn_synonym, alerter=send_critical_alert)
+    return _j(out)
+
+
+def correct_pending_observation(observation_id: str, value: float | str = "", unit: str = "",
+                                effective_at: str = "", ref_min: float | None = None,
+                                ref_max: float | None = None) -> str:
+    """Correct a misread PENDING value to what the form says; empty arguments are left unchanged.
+    ONLY on the user's explicit instruction. The row stays pending until approve."""
+    err = _bad_uuid("observation_id", observation_id, "list_pending_reviews")
+    if err:
+        return _j({"error": err})
+    changes = dict(value=value, unit=unit, effective_at=effective_at, ref_min=ref_min,
+                   ref_max=ref_max)
+    with engine.begin() as conn:
+        uid = get_or_create_user(conn)
+        out = _svc_correct_pending(conn, uid, observation_id,
+                                   {k: v for k, v in changes.items() if v is not None and v != ""},
+                                   alerter=send_critical_alert)
+    return _j(out)
+
+
+def reject_pending_observation(observation_id: str, reason: str) -> str:
+    """Remove a PENDING value that isn't on the form or is a duplicate (soft delete, the reason is
+    kept). ONLY on the user's explicit instruction."""
+    err = _bad_uuid("observation_id", observation_id, "list_pending_reviews")
+    if err:
+        return _j({"error": err})
+    with engine.begin() as conn:
+        uid = get_or_create_user(conn)
+        out = _svc_reject_pending(conn, uid, observation_id, reason)
     return _j(out)
 
 

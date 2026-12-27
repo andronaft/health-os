@@ -83,6 +83,10 @@ export function mapPhrase(source, row) {
   return t("review.say.map", { id: source.source_id, name: row.raw_name });
 }
 
+/** The two sentences for a line that doesn't match: the person fills the gaps in from the form. */
+export const correctPhrase = (source) => t("review.say.correct", { id: source.source_id });
+export const rejectPhrase = (source) => t("review.say.reject", { id: source.source_id });
+
 /**
  * The lines' columns, as dataTable takes them; review.js adds how each cell is drawn. The date is
  * filtered by what it shows ("17 November") as well as by what it sorts by ("2026-11-17").

@@ -64,13 +64,17 @@ def build(conn, user_id: str, days: int = 7) -> dict:
         {"u": user_id},
     ).scalar()
     sources = conn.execute(
-        text("""SELECT count(*) FILTER (WHERE corrected_fields IS NOT NULL) AS corrected,
-                       count(*) FILTER (WHERE review_status='approved') AS approved
-                FROM ingestion_sources WHERE user_id=:u"""),
+        # of the sources a review has finished with: one corrected but still waiting would push
+        # the share past 1
+        text("""SELECT count(*) FILTER (WHERE corrected_fields IS NOT NULL
+                                           OR review_status='rejected') AS corrected,
+                       count(*) AS reviewed
+                FROM ingestion_sources
+                WHERE user_id=:u AND review_status IN ('approved', 'rejected')"""),
         {"u": user_id},
     ).mappings().first()
-    approved = sources["approved"] or 0
-    corrected_ratio = (sources["corrected"] / approved) if approved else 0.0
+    reviewed = sources["reviewed"] or 0
+    corrected_ratio = (sources["corrected"] / reviewed) if reviewed else 0.0
 
     # nutrition for the week (top deficiencies/excesses) — deterministic, via the views
     from analytics.nutrition import summarize as _nutrition

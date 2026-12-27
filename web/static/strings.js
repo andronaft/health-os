@@ -536,7 +536,10 @@ const EN = {
   "review.match.how": "Copy this sentence and send it to the assistant. The long code in it tells the assistant exactly which form you mean. It confirms these values only when you ask it to.",
   "review.match.how_partial": "Copy this sentence and send it to the assistant. The long code in it tells the assistant exactly which form you mean. The lines it didn't recognize stay unconfirmed until you tell it which tests they are.",
   "review.mismatch.title": "If a line doesn't match",
-  "review.mismatch.how": "Don't confirm: confirming takes every line of this form at once. Today neither this page nor the assistant can correct or remove a waiting number: it stays here, marked as not confirmed, and is never counted as a fact. Don't ask the assistant to read the form again either: that adds a second copy next to this one, and both wait here. Only a wrong test name can be fixed (the machine matched the line to the wrong test): tell the assistant which test it is.",
+  "review.mismatch.how": "Don't confirm yet: confirming takes every line of this form at once. First send the assistant one of these sentences, with the gaps filled in from the form. A corrected line still waits here, and what the machine read is kept in the history.",
+  "review.mismatch.reread": "Don't ask the assistant to read the whole form again: that adds a second copy next to this one. If the machine matched a line to the wrong test, tell the assistant which test it is.",
+  "review.say.correct": "In staging {id}, correct the line … : the form says … (number and unit).",
+  "review.say.reject": "In staging {id}, remove the line … : it isn't on the form.",
   "review.say.approve_lab": "Confirm staging {id}, the lab results from {lab} dated {date}: I have checked every number, unit and date against the form.",
   "review.say.approve_values": "Confirm staging {id}, the values dated {date}: I have checked every number, unit and date against where they were written down.",
   "review.say.approve": "Confirm staging {id}, the lab results dated {date}: I have checked every number, unit and date against the form.",
@@ -547,7 +550,7 @@ const EN = {
   "review.tech.title": "Technical details",
   "review.tech.id": "Staging id:",
   "review.tech.channel": "Came in through:",
-  "review.tech.tools": "The assistant confirms with the MCP tool approve_staged_source (by the staging id) and names an unrecognized line with map_pending_observation. The assistant is told to run them only when you ask it to.",
+  "review.tech.tools": "The assistant confirms with the MCP tool approve_staged_source (by the staging id) and names an unrecognized line with map_pending_observation, corrects a line with correct_pending_observation and removes one with reject_pending_observation. The assistant is told to run them only when you ask it to.",
 
   // the doctor-visit report's controls (#60); the report itself has its own words, in its own
   // language: pages/report-strings.js

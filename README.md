@@ -33,7 +33,7 @@ schedules are deterministic code, not LLM judgement.
 - **Food log** — meals with a 41-nutrient profile, %RDA, deficiency/excess flags, meal templates;
   salt and potassium next to home blood pressure (`salt_and_blood_pressure`, an association only).
 - **Devices** — Apple Health export and Garmin import.
-- **42 MCP tools + server instructions** — the safety rules are sent to every client on connect;
+- **44 MCP tools + server instructions** — the safety rules are sent to every client on connect;
   see [mcp_server/README.md](mcp_server/README.md). You can record that you showed a confirmed
   value to a doctor (`mark_shown_to_doctor`); that is "shown", not that the doctor agreed.
 
@@ -109,12 +109,12 @@ counts "N of M markers that have a range on their form". The Labs page has a tab
 a chart per marker with the range of each form, its trend and your personal baseline, and a panel
 matrix; values awaiting review are drawn hollow and count nowhere. The Review queue page lists
 every value awaiting review, grouped by the staging it came in, with what can't wait and what
-wasn't recognized first and the staging id to give your MCP client; it approves nothing itself.
+wasn't recognized first and the sentences to send your MCP client: to confirm a form, or to correct
+or remove a line that doesn't match it. The page itself changes nothing.
 The Food page shows the food diary over 7, 30 or 90 days: averages per logged day against the
 catalog's norms (the same numbers as `nutrition_report`), energy and sodium/potassium by day, every
 nutrient (one never logged says so), and the meals, with a note on a meal time that looks wrong.
-The other pages are still empty — they come in
-later releases ([milestone](https://github.com/andronaft/health-os/milestone/1)). Nothing is loaded from
+Nothing is loaded from
 outside this machine: Apache ECharts is kept in `web/static/vendor/` with its licence.
 
 ## How it works

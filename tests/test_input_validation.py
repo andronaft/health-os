@@ -101,6 +101,8 @@ def test_guard_turns_value_errors_into_json():
 @pytest.mark.parametrize("call", [
     lambda: server.approve_staged_source("not-a-uuid"),
     lambda: server.map_pending_observation("not-a-uuid", "glucose"),
+    lambda: server.correct_pending_observation("not-a-uuid", 6.4),
+    lambda: server.reject_pending_observation("not-a-uuid", "duplicate"),
 ])
 def test_non_uuid_ids_are_refused_before_the_database(call):
     assert "is not an id" in json.loads(call())["error"]
