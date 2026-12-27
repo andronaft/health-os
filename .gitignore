@@ -10,6 +10,7 @@ data/
 *.csv
 *.log
 export*.xml
+record.json
 apple_health_export/
 
 # Секрети

@@ -161,6 +161,17 @@ Unmapped and pending rows show up in `list_pending_reviews` and in the health su
 - Encrypt the disk (FileVault / LUKS / BitLocker) — the database files are plaintext at rest.
 - Never put real medical data in issues, PRs or tests — synthetic data only.
 
+## Export a FHIR R4 record
+
+Run `python -m scripts.export_fhir --out ~/record.json` in the project environment. Choose a new
+file in a private directory outside the repository. The file contains **clear-text medical data**
+with owner-only permissions (`0600`). The command refuses to overwrite an existing file.
+
+The collection links approved observations, diagnoses, current medications and allergies to a
+Patient by ID. It omits private profile fields and reports how many pending observations it left
+out. Unknown units keep their printed text without a UCUM code. This export is not a backup.
+The script uses a read-only transaction on `READONLY_DATABASE_URL` or, if unset, `DATABASE_URL`.
+
 ## Tests
 
 ```bash
