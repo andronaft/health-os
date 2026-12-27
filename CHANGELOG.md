@@ -6,6 +6,34 @@ Format: [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follo
 
 ## [Unreleased]
 
+## [0.6.0] — 2026-12-27
+
+A value the assistant misread no longer gets stuck in the review queue: it can be corrected or
+removed on your word, and what the machine read is kept.
+
+### Added
+- `correct_pending_observation` (MCP tool): replaces a misread value, unit, reference range or
+  date of a value awaiting review with what the form says. The new reading goes through the same
+  unit conversion and critical-value check as at staging, with the same alert, and the value stays
+  pending. A form has one date, so correcting it moves the panel and every value dated by it;
+  refused once a value of that form is approved. The previous row is kept in
+  `observation_history`, each change in `audit_log`, and the first reading next to the right one in
+  the source's `corrected_fields` and the row's notes (#115).
+- `reject_pending_observation` (MCP tool, 44 tools): removes a value awaiting review that isn't on
+  the form or is a second copy. A soft delete with a required reason. A form with nothing left to
+  review leaves the queue (#115).
+- Both refuse approved values, are marked `destructiveHint` so clients ask first, and are allowed
+  only on your explicit instruction, like `approve_staged_source`.
+- Pre-commit config with the checks CI runs first: ruff (the version in `uv.lock`) and gitleaks
+  (#35).
+- Tests also run on Python 3.14.
+
+### Changed
+- Review page: "If a line doesn't match" gives two sentences to send the assistant, one to correct
+  a line and one to remove it. It used to say that neither was possible.
+- Weekly report: `corrected_ratio` is the share of reviewed sources that had a value corrected or
+  were rejected as a whole. It divided by approved sources only.
+
 ## [0.5.0] — 2026-12-17
 
 The browser UI grows from a preview into the whole record: Vitals, Food, the medical-record

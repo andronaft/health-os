@@ -6,6 +6,8 @@ status computation from the form, and the deterministic critical-value rule-engi
 """
 from __future__ import annotations
 
+import json
+import math
 import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -13,7 +15,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
-from core.health_summary import read_unverifiable_approved
+from core.health_summary import CHECK_IMPOSSIBLE_MARK, read_unverifiable_approved
 from core.normalize import (
     canonicalize,
     canonicalize_unit,
@@ -1220,6 +1222,34 @@ def approve_staged(conn, user_id: str, source_id: str, *,
 
 
 # --------------------------------------------------------------------------- mapping unmapped rows
+def _check_typed_value(conn, t, value, comparator, unit, ref_min, ref_max):
+    """(value_canonical, status, critical, critical_unverified) of a value whose marker is known:
+    `t` has id, code and canonical_unit; `unit` is already canonicalized."""
+    value_canonical = None
+    if value is not None:
+        if t["canonical_unit"] is None:
+            value_canonical = value
+        elif unit is not None:
+            value_canonical = convert_to_canonical(t["id"], value, unit, t["canonical_unit"], conn)
+
+    status = compute_limit_status(comparator, value, ref_min, ref_max)
+    thresholds = load_thresholds(conn)
+    critical = None
+    limit_unverified = False
+    if value_canonical is not None and t["canonical_unit"] is not None:
+        if comparator:
+            critical, limit_unverified = evaluate_limit(
+                t["code"], comparator, value_canonical, t["canonical_unit"], thresholds)
+        else:
+            critical = evaluate(t["code"], value_canonical, t["canonical_unit"], thresholds)
+    if critical:
+        status = "critical"
+    critical_unverified = limit_unverified or (
+        value is not None and value_canonical is None
+        and any(th.type_code == t["code"] for th in thresholds))
+    return value_canonical, status, critical, critical_unverified
+
+
 def map_pending_observation(conn, user_id: str, observation_id: str, type_code: str, *,
                             learn_synonym: bool = True, alerter=None) -> dict:
     """Assign a type to a pending row (unmapped, or matched to the wrong type) — #12.
@@ -1253,29 +1283,8 @@ def map_pending_observation(conn, user_id: str, observation_id: str, type_code: 
     if value is not None and units_incompatible(unit, t["canonical_unit"]):
         return {"error": f"unit “{row['unit']}” can't belong to {type_code} "
                          f"({t['canonical_unit']}) — pick a type with a matching unit"}
-    value_canonical = None
-    if value is not None:
-        if t["canonical_unit"] is None:
-            value_canonical = value
-        elif unit is not None:
-            value_canonical = convert_to_canonical(t["id"], value, unit, t["canonical_unit"], conn)
-
-    comparator = row["comparator"]
-    status = compute_limit_status(comparator, value, row["ref_min"], row["ref_max"])
-    thresholds = load_thresholds(conn)
-    critical = None
-    limit_unverified = False
-    if value_canonical is not None and t["canonical_unit"] is not None:
-        if comparator:
-            critical, limit_unverified = evaluate_limit(
-                type_code, comparator, value_canonical, t["canonical_unit"], thresholds)
-        else:
-            critical = evaluate(type_code, value_canonical, t["canonical_unit"], thresholds)
-    if critical:
-        status = "critical"
-    critical_unverified = limit_unverified or (
-        value is not None and value_canonical is None
-        and any(th.type_code == type_code for th in thresholds))
+    value_canonical, status, critical, critical_unverified = _check_typed_value(
+        conn, t, value, row["comparator"], unit, row["ref_min"], row["ref_max"])
 
     conn.execute(text("SELECT set_config('app.actor', 'user', true), "
                       "set_config('app.reason', 'map_pending', true)"))
@@ -1341,3 +1350,291 @@ def map_pending_observation(conn, user_id: str, observation_id: str, type_code: 
             out["note"] = (f"CRITICAL CHECK IMPOSSIBLE — unit “{row['unit']}” not recognized for "
                            f"{type_code}; compare the value with the form now; " + out["note"])
     return out
+
+
+# --------------------------------------------------------------------------- fixing a pending row
+_CORRECTED_NOTE = "corrected by the user: "
+
+
+def _pending_row(conn, user_id: str, observation_id: str):
+    """The live pending row, locked: an approval running at the same moment must not turn it
+    into a fact halfway through a correction."""
+    try:
+        uuid.UUID(str(observation_id))
+    except ValueError:
+        return None
+    return conn.execute(
+        text("""SELECT * FROM observations
+                WHERE id = CAST(:id AS uuid) AND user_id = :u AND review_status = 'pending'
+                  AND deleted_at IS NULL FOR UPDATE"""),
+        {"id": str(observation_id), "u": user_id},
+    ).mappings().first()
+
+
+_NOT_PENDING = ("no pending observation with this id — take it from list_pending_reviews "
+                "(an approved value can't be changed or removed here)")
+
+
+def _audit(conn, user_id: str, action: str, observation_id, diff: dict) -> None:
+    conn.execute(
+        text("""INSERT INTO audit_log (user_id, actor, action, table_name, row_id, diff)
+                VALUES (:u, 'user', :a, 'observations', :id, CAST(:d AS jsonb))"""),
+        {"u": user_id, "a": action, "id": observation_id, "d": json.dumps(diff, default=str)})
+
+
+def _printed(value, comparator, value_text) -> str | None:
+    if value is None:
+        return value_text
+    return f"{comparator or ''}{float(value):.15g}"
+
+
+def _new_reading(row, changes: dict) -> tuple[dict, str | None]:
+    """The row's reading (value, comparator, value_text, unit, ref_min, ref_max) with `changes`
+    applied, or an error."""
+    new = {"value": float(row["value_numeric"]) if row["value_numeric"] is not None else None,
+           "comparator": row["comparator"], "value_text": row["value_text"], "unit": row["unit"],
+           "ref_min": float(row["ref_min"]) if row["ref_min"] is not None else None,
+           "ref_max": float(row["ref_max"]) if row["ref_max"] is not None else None}
+    if "value" in changes:
+        if isinstance(changes["value"], bool):
+            return new, "value must be a number or the text printed on the form"
+        # the same reading of a printed value as at staging: "6,4", "<0.5", "negative"
+        coerced, _ = _coerce_lab_row({"value": changes["value"]})
+        new.update(value=coerced["value"], comparator=coerced.get("comparator"),
+                   value_text=coerced.get("value_text"))
+        if new["value"] is None and not new["value_text"]:
+            return new, "value is empty — pass the value printed on the form"
+    if "unit" in changes:
+        new["unit"] = str(changes["unit"]).strip()
+        if not new["unit"] or len(new["unit"]) > 40:
+            return new, "unit must be 1 to 40 characters"
+    for k in ("ref_min", "ref_max"):
+        if k in changes:
+            new[k] = _lab_number(changes[k])
+            if new[k] is None:
+                return new, f"{k} must be a number"
+    if any(new[k] is not None and not math.isfinite(new[k])
+           for k in ("value", "ref_min", "ref_max")):
+        return new, "value, ref_min and ref_max must be finite numbers"
+    if new["ref_min"] is not None and new["ref_max"] is not None and new["ref_min"] > new["ref_max"]:
+        return new, f"ref_min {new['ref_min']:g} is above ref_max {new['ref_max']:g}"
+    return new, None
+
+
+def _correct_date(conn, user_id: str, row, effective_at) -> tuple[dict, str | None]:
+    """Move a pending row to the date on its form. ({"from", "to", "rows"}, error).
+
+    A form has one date: a row dated by its panel moves the panel and every row dated with it,
+    otherwise one line would leave its own form and the timeline would show the old day. Refused
+    once a value of the panel is approved, because that would move a confirmed fact.
+    """
+    raw = str(effective_at).strip()
+    try:
+        moment = datetime.fromisoformat(raw)
+    except ValueError:
+        return {}, f"effective_at {raw} is not a date (YYYY-MM-DD or YYYY-MM-DD HH:MM)"
+    error = _check_panel_date(moment.date())
+    if error:
+        return {}, error.replace("panel_date", "effective_at")
+    day_only = len(raw) == 10
+    if row["panel_id"] is None or row["time_precision"] != "date":
+        same = conn.execute(text("SELECT effective_at = CAST(:e AS timestamptz) FROM observations "
+                                 "WHERE id = :id"), {"e": raw, "id": row["id"]}).scalar()
+        if same:
+            return {}, None
+        conn.execute(text("""UPDATE observations SET effective_at = CAST(:e AS timestamptz),
+                                 time_precision = :tp WHERE id = :id"""),
+                     {"e": raw, "tp": "date" if day_only else "datetime", "id": row["id"]})
+        return {"from": row["effective_at"].isoformat(), "to": raw, "rows": 1}, None
+
+    if not day_only:
+        return {}, "this value is dated by its form — pass the form's date as YYYY-MM-DD"
+    old = conn.execute(text("SELECT panel_date FROM panels WHERE id = :p FOR UPDATE"),
+                       {"p": row["panel_id"]}).scalar()
+    if old == moment.date():
+        return {}, None
+    if conn.execute(text("""SELECT 1 FROM observations WHERE panel_id = :p AND deleted_at IS NULL
+                              AND review_status <> 'pending' LIMIT 1"""),
+                    {"p": row["panel_id"]}).first():
+        return {}, ("other values of this form are already approved with its date, so the date "
+                    "can't be changed here")
+    n = conn.execute(text("""UPDATE observations SET effective_at = CAST(:e AS date)
+                             WHERE panel_id = :p AND deleted_at IS NULL
+                               AND time_precision = 'date'"""),
+                     {"e": raw, "p": row["panel_id"]}).rowcount
+    conn.execute(text("UPDATE panels SET panel_date = CAST(:e AS date) WHERE id = :p"),
+                 {"e": raw, "p": row["panel_id"]})
+    return {"from": str(old), "to": raw, "rows": n}, None
+
+
+def correct_pending_observation(conn, user_id: str, observation_id: str, changes: dict, *,
+                                alerter=None) -> dict:
+    """Replace a misread value, unit, range or date of a PENDING row with what the form says (#115).
+
+    `changes`: value (as printed), unit, ref_min, ref_max, effective_at; only what is given
+    changes. The new reading goes through the same normalization and critical-value check as at
+    staging, and the row stays pending. The machine's reading is kept: the whole previous row in
+    observation_history, the change in audit_log, and from → to in the source's corrected_fields
+    (the weekly report's corrected_ratio) and the row's notes. Nothing is written on an error.
+    """
+    unknown = sorted(set(changes) - {"value", "unit", "ref_min", "ref_max", "effective_at"})
+    if unknown:
+        return {"error": f"can't change {', '.join(unknown)}"}
+    changes = {k: v for k, v in changes.items() if v is not None}
+    if not changes:
+        return {"error": "nothing to change — pass at least one field"}
+    row = _pending_row(conn, user_id, observation_id)
+    if row is None:
+        return {"error": _NOT_PENDING}
+    new, error = _new_reading(row, changes)
+    if error:
+        return {"error": error}
+
+    # the marker: the row's own, or, for an unmapped row, what its name means with the new unit
+    # (a unit misread as "%" is what kept "Lymphocytes" from matching)
+    t = None
+    mismatch = None
+    if row["type_id"] is not None:
+        t = conn.execute(text("SELECT id, code, canonical_unit FROM observation_types WHERE id=:i"),
+                         {"i": row["type_id"]}).mappings().one()
+    else:
+        nr = normalize(row["raw_name"], new["value"], new["unit"], conn)
+        if nr.dimension_mismatch:
+            mismatch = nr
+        elif nr.type_id is not None:
+            t = {"id": nr.type_id, "code": nr.type_code, "canonical_unit": nr.canonical_unit}
+    canonical = status = critical = None
+    unverified = False
+    if t is not None:
+        unit = canonicalize_unit(new["unit"], t["canonical_unit"])
+        if new["value"] is not None and units_incompatible(unit, t["canonical_unit"]):
+            return {"error": f"unit “{new['unit']}” can't belong to {t['code']} "
+                             f"({t['canonical_unit']}) — if the marker is wrong, "
+                             "map_pending_observation first"}
+        canonical, status, critical, unverified = _check_typed_value(
+            conn, t, new["value"], new["comparator"], unit, new["ref_min"], new["ref_max"])
+    else:
+        status = compute_limit_status(new["comparator"], new["value"], new["ref_min"],
+                                      new["ref_max"])
+        unverified = (mismatch is not None and new["value"] is not None
+                      and any(th.type_code == mismatch.type_code for th in load_thresholds(conn)))
+
+    before = {"value": _printed(row["value_numeric"], row["comparator"], row["value_text"]),
+              "unit": row["unit"],
+              "ref_min": _printed(row["ref_min"], None, None),
+              "ref_max": _printed(row["ref_max"], None, None)}
+    after = {"value": _printed(new["value"], new["comparator"], new["value_text"]),
+             "unit": new["unit"],
+             "ref_min": _printed(new["ref_min"], None, None),
+             "ref_max": _printed(new["ref_max"], None, None)}
+    diff = {k: {"from": before[k], "to": after[k]} for k in before if before[k] != after[k]}
+
+    _set_actor(conn, "correct_pending")
+    try:
+        with conn.begin_nested():  # the date and the reading change together, or not at all
+            moved = {}
+            if "effective_at" in changes:
+                moved, error = _correct_date(conn, user_id, row, changes["effective_at"])
+                if error:
+                    return {"error": error}
+                if moved:
+                    diff["effective_at"] = {"from": moved["from"], "to": moved["to"]}
+            if not diff:
+                return {"error": "nothing to change — the value already reads like that"}
+
+            notes = [n for n in (row["notes"] or "").split("; ") if n.startswith(_CORRECTED_NOTE)]
+            notes.append(_CORRECTED_NOTE + ", ".join(
+                f"{k} {v['from'] or '(none)'} → {v['to']}" for k, v in diff.items()))
+            if mismatch is not None and unverified:
+                # as at staging: with no type on the row, only this mark says it is unchecked
+                notes.append(f"{CHECK_IMPOSSIBLE_MARK} — “{row['raw_name']}” reads as "
+                             f"{mismatch.type_code}, but the unit “{new['unit']}” doesn't fit it, "
+                             "compare the value with the form now")
+            conn.execute(
+                text("""UPDATE observations SET type_id = :tid, value_numeric = :vn,
+                            comparator = :cmp, value_text = :vt, unit = :unit,
+                            value_canonical = :vc, ref_min = :rmin, ref_max = :rmax,
+                            status = :st, notes = :notes
+                        WHERE id = :id"""),
+                {"tid": t["id"] if t else None, "vn": new["value"], "cmp": new["comparator"],
+                 "vt": new["value_text"], "unit": new["unit"], "vc": canonical,
+                 "rmin": new["ref_min"], "rmax": new["ref_max"], "st": status,
+                 "notes": "; ".join(notes), "id": row["id"]})
+    except IntegrityError:
+        return {"error": f"this form already has a {t['code'] if t else 'matching'} value — the "
+                         "row may be a duplicate (then reject_pending_observation)"}
+    _audit(conn, user_id, "correct", row["id"], diff)
+
+    # corrected_fields answers "what did the machine read, what is right": over several
+    # corrections of one row `from` stays the first reading
+    fields = conn.execute(text("SELECT corrected_fields FROM ingestion_sources WHERE id = :s "
+                               "FOR UPDATE"), {"s": row["source_id"]}).scalar() or {}
+    mine = fields.setdefault(str(row["id"]), {})
+    for k, v in diff.items():
+        mine[k] = {"from": mine.get(k, v)["from"], "to": v["to"]}
+    conn.execute(text("UPDATE ingestion_sources SET corrected_fields = CAST(:f AS jsonb) "
+                      "WHERE id = :s"), {"f": json.dumps(fields), "s": row["source_id"]})
+
+    code = t["code"] if t else None
+    shown = f"{after['value']} {new['unit'] or ''}".strip()
+    if alerter is not None and critical:
+        alerter("Health OS — critical value",
+                f"{code} {critical.value}{critical.unit}: {critical.message}")
+    elif alerter is not None and unverified:
+        alerter("Health OS — verify a value",
+                f"{code or row['raw_name']} {shown}: critical check impossible")
+    out = {"observation_id": str(row["id"]), "source_id": str(row["source_id"]),
+           "type_code": code, "raw_name": row["raw_name"], "unmapped": t is None,
+           "value": after["value"], "unit": new["unit"], "value_canonical": canonical,
+           "canonical_unit": t["canonical_unit"] if t else None, "status": status,
+           "critical": bool(critical), "critical_unverified": unverified, "corrected": diff,
+           "hint": "Still PENDING — show the corrected line to the user; approve via "
+                   "approve_staged_source(source_id) only on their explicit instruction."}
+    if moved.get("rows", 0) > 1:
+        out["date_moved_for_rows"] = moved["rows"]
+    if critical:
+        out["note"] = "CRITICAL value — forced display; " + critical.message
+    elif unverified:
+        out["note"] = f"{CHECK_IMPOSSIBLE_MARK} — compare the value with the form now"
+    elif t is not None and new["value"] is not None and canonical is None:
+        out["note"] = (f"no unit conversion “{new['unit']}” → {t['canonical_unit']} (unit gate); "
+                       "approval will ask for allow_missing_canonical")
+    return out
+
+
+def reject_pending_observation(conn, user_id: str, observation_id: str, reason: str) -> dict:
+    """Remove a PENDING row that isn't on the form, or is a second copy (#115). Soft delete: the
+    row stays in the database with the reason in its notes and in audit_log.
+
+    With its last pending row gone, a source leaves the queue: 'approved' if some of its values
+    were approved, otherwise 'rejected'.
+    """
+    try:
+        reason = _required_text("reason", reason, 500)
+    except ValueError as e:
+        return {"error": str(e)}
+    row = _pending_row(conn, user_id, observation_id)
+    if row is None:
+        return {"error": _NOT_PENDING}
+    _set_actor(conn, "reject_pending")
+    conn.execute(
+        text("""UPDATE observations SET deleted_at = now(), notes = concat_ws('; ', notes,
+                    CAST(:n AS text)) WHERE id = :id"""),
+        {"n": f"rejected by the user: {reason}", "id": row["id"]})
+    value = _printed(row["value_numeric"], row["comparator"], row["value_text"])
+    _audit(conn, user_id, "reject", row["id"],
+           {"reason": reason, "raw_name": row["raw_name"], "value": value, "unit": row["unit"]})
+    left = conn.execute(
+        text("""SELECT count(*) FILTER (WHERE review_status = 'pending') AS pending,
+                       count(*) FILTER (WHERE review_status = 'approved') AS approved
+                FROM observations WHERE source_id = :s AND deleted_at IS NULL"""),
+        {"s": row["source_id"]}).mappings().one()
+    if not left["pending"]:
+        # reviewed_at dates an approval (weekly report), so a rejection must not move it
+        conn.execute(
+            text("""UPDATE ingestion_sources SET review_status = :st, reviewed_by = 'human',
+                        reviewed_at = COALESCE(reviewed_at, now()) WHERE id = :s"""),
+            {"st": "approved" if left["approved"] else "rejected", "s": row["source_id"]})
+    return {"observation_id": str(row["id"]), "source_id": str(row["source_id"]),
+            "raw_name": row["raw_name"], "value": value, "unit": row["unit"], "rejected": True,
+            "reason": reason, "left_pending_in_source": left["pending"]}

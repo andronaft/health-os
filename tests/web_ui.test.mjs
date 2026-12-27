@@ -792,8 +792,8 @@ test("an out-of-range row says how long it has been out of range and if a newer 
 // ---- Review queue (#58) -----------------------------------------------------------------------
 
 import {
-  approvePhrase, formHeading, formIntro, formStamp, lineColumns, lineName, lineNote, linesDays, linesTableOptions, mapPhrase, numberText,
-  originalText, printedAs, summaryText,
+  approvePhrase, correctPhrase, formHeading, formIntro, formStamp, lineColumns, lineName, lineNote, linesDays, linesTableOptions, mapPhrase, numberText,
+  originalText, printedAs, rejectPhrase, summaryText,
 } from "../web/static/pages/review-model.js";
 
 const staging = (extra = {}) => ({
@@ -835,7 +835,7 @@ test("the review page says what happened, where the original is, and nothing tec
   assert.equal(summaryText({ total: 5, sources: [staging(), staging()] }), "5 values from 2 forms are waiting for someone to check them against the form.");
   // the words a newcomer reads carry no tool names, ids or channels: those are under "Technical details"
   const plain = [formHeading(staging(), NOW), formIntro(staging()), originalText(staging()), summaryText({ total: 3, sources: [staging()] }),
-    t("review.what.body"), t("review.what.read_only"), t("review.match.how"), t("review.mismatch.how")];
+    t("review.what.body"), t("review.what.read_only"), t("review.match.how"), t("review.mismatch.how"), t("review.mismatch.reread")];
   for (const text of plain) assert.doesNotMatch(text, /mcp|approve_staged|map_pending|staging|source_id|uuid/i, text);
   assert.match(t("review.tech.tools"), /approve_staged_source/);
 });
@@ -851,6 +851,12 @@ test("the sentence to send the assistant names the staging by its id and the day
   assert.equal(linesDays(staging({ rows: [{ at: "2026-11-17T00:00:00+00:00" }, { at: "2026-11-15T00:00:00+00:00" }] })), "2026-11-15 – 2026-11-17");
   assert.match(approvePhrase(staging({ facility: null })), /^Confirm staging [0-9a-f-]{36}, the lab results dated 2026-11-17:/);
   assert.equal(mapPhrase(staging(), { raw_name: "Фер." }), "In staging 00000000-0000-0000-0000-000000000001, the line “Фер.” is …");
+});
+
+test("a line that doesn't match has a sentence to correct it and one to remove it, by the staging id", () => {
+  assert.match(correctPhrase(staging()), /^In staging 00000000-0000-0000-0000-000000000001, correct the line … : the form says …/);
+  assert.match(rejectPhrase(staging()), /^In staging 00000000-0000-0000-0000-000000000001, remove the line …/);
+  assert.match(t("review.tech.tools"), /correct_pending_observation.*reject_pending_observation/);
 });
 
 test("values entered by hand are not called lab results, in the heading or in the sentence", () => {

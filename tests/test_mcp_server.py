@@ -7,7 +7,7 @@ from mcp_server.tools import medication_safety
 
 def test_server_registers_all_tools():
     names = {t.name for t in asyncio.run(mcp.list_tools())}
-    assert len(names) == 42
+    assert len(names) == 44
     assert {"get_health_summary", "stage_lab_panel", "approve_staged_source", "log_meal",
             "check_medication_safety", "crisis_resources", "get_emergency_packet"} <= names
 
@@ -68,11 +68,14 @@ def test_every_tool_is_annotated_for_client_permissions():
     assert writes == {"set_profile", "record_allergy", "record_diagnosis", "record_medication",
                       "update_medication", "stop_medication", "log_meal", "update_meal",
                       "delete_meal", "save_meal_template", "log_from_template", "stage_lab_panel",
-                      "map_pending_observation", "approve_staged_source", "record_habit",
+                      "map_pending_observation", "correct_pending_observation",
+                      "reject_pending_observation", "approve_staged_source", "record_habit",
                       "update_habit", "mark_shown_to_doctor"}
     # approving turns unverified values into facts → clients should always confirm
     assert tools["approve_staged_source"].destructive_hint is True
     assert tools["delete_meal"].destructive_hint is True
+    assert tools["correct_pending_observation"].destructive_hint is True
+    assert tools["reject_pending_observation"].destructive_hint is True
     assert tools["crisis_resources"].read_only_hint and tools["sql_query"].read_only_hint
 
 

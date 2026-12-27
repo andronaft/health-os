@@ -91,6 +91,8 @@ trend over 2 years", "what is pending review", "what did I eat this week and wha
 | update_meal / delete_meal | fix a logged meal's time, portion or nutrients, or remove one logged by mistake (`delete_meal` is `destructiveHint`) |
 | stage_lab_panel | stage an extracted lab panel as PENDING (critical values alert immediately); unknown names are kept as unmapped pending rows |
 | map_pending_observation | assign a marker type to an unmapped/mis-mapped pending row; learns the printed name as a synonym |
+| correct_pending_observation | correct a misread pending value, unit, range or date to what the form says; stays pending, the machine's reading is kept — only on the user's explicit instruction |
+| reject_pending_observation | remove a pending value that isn't on the form or is a duplicate, with a reason (soft delete) — only on the user's explicit instruction |
 | approve_staged_source | approve a staged panel — only on the user's explicit instruction |
 | mark_shown_to_doctor | record that the user showed confirmed values to a doctor — only on their explicit instruction; never inferred from a visit |
 
@@ -105,7 +107,8 @@ available as the `health_assistant` prompt for clients that only support prompts
 ## Permissions
 
 Every tool carries MCP annotations: reads are `readOnlyHint`, writes are not, and
-`approve_staged_source` (turns unverified values into facts) and `delete_meal` are
+`approve_staged_source` (turns unverified values into facts), `correct_pending_observation`,
+`reject_pending_observation` and `delete_meal` are
 `destructiveHint`.
 Recommended client setup: allow read tools automatically, **always ask** before
 `approve_staged_source` (and ideally before other writes). In Claude Code, for example:

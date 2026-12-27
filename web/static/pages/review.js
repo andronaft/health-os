@@ -9,8 +9,8 @@ import { dataTable, el, emptyState, stamp } from "../components.js";
 import { LANG, t } from "../strings.js";
 import { copyText } from "./emergency-model.js";
 import {
-  approvePhrase, formHeading, formIntro, formStamp, lineName, linesTableOptions, mapPhrase, numberText, originalText,
-  printedAs, summaryText,
+  approvePhrase, correctPhrase, formHeading, formIntro, formStamp, lineName, linesTableOptions, mapPhrase, numberText,
+  originalText, printedAs, rejectPhrase, summaryText,
 } from "./review-model.js";
 
 /** The old way, for a browser without the Clipboard API: a selected off-screen textarea. */
@@ -87,7 +87,10 @@ function formSection(source) {
       sayThis(approvePhrase(source))),
     el("div", { class: "review-step" },
       el("h3", {}, t("review.mismatch.title")),
-      el("p", {}, t("review.mismatch.how"))),
+      el("p", {}, t("review.mismatch.how")),
+      sayThis(correctPhrase(source)),
+      sayThis(rejectPhrase(source)),
+      el("p", {}, t("review.mismatch.reread"))),
     el("details", { class: "review-tech" },
       el("summary", {}, t("review.tech.title")),
       el("p", {}, t("review.tech.id"), " ", el("code", {}, source.source_id)),

@@ -20,6 +20,9 @@ make test              # everything (integration tests use a throwaway <db>_test
 uv run ruff check .
 ```
 
+The same lint and secret checks can run before each commit: `uvx pre-commit install`
+(`.pre-commit-config.yaml`: ruff and gitleaks).
+
 New tests that need the database should use the `conn` / `user_id` fixtures (they are marked
 `integration` automatically) or set `pytestmark = pytest.mark.integration`.
 

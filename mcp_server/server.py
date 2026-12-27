@@ -71,6 +71,12 @@ STAGE = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent
                         open_world_hint=True)  # may send a critical-value alert (Telegram)
 DELETE = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=True,
                         open_world_hint=False)
+CORRECT = ToolAnnotations(title="Correct a value awaiting review (confirm with the user)",
+                          read_only_hint=False, destructive_hint=True, idempotent_hint=True,
+                          open_world_hint=True)  # may send a critical-value alert
+REJECT = ToolAnnotations(title="Remove a value awaiting review (confirm with the user)",
+                         read_only_hint=False, destructive_hint=True, idempotent_hint=True,
+                         open_world_hint=False)
 APPROVE = ToolAnnotations(title="Approve a staged lab panel (confirm with the user)",
                           read_only_hint=False, destructive_hint=True, idempotent_hint=True,
                           open_world_hint=False)
@@ -237,7 +243,9 @@ def list_pending_reviews() -> str:
     marker, value, unit, date and status, each marked "PENDING — unverified". Never cite these as
     facts or use them in trends; show them so the user can compare with the original report and
     then approve via approve_staged_source. Rows with unmapped=true have no marker type yet (only
-    the printed raw_name): ask the user which marker it is, then map_pending_observation.
+    the printed raw_name): ask the user which marker it is, then map_pending_observation. A line
+    that doesn't match the form: correct_pending_observation or reject_pending_observation, on the
+    user's explicit instruction.
     Returns {rows, truncated}: newest first, at most 200 rows; truncated=true means older
     pending values exist beyond them. Approved values are read with query_observations."""
     return tools.list_pending_reviews()
@@ -632,6 +640,32 @@ def map_pending_observation(observation_id: str, type_code: str,
     (learn_synonym) remembers the printed name so future panels map it automatically. Refuses a
     type whose unit dimension doesn't fit. The row stays PENDING; approve separately."""
     return write_tools.map_pending_observation(observation_id, type_code, learn_synonym)
+
+
+@mcp.tool(annotations=CORRECT)
+@_db_guard
+def correct_pending_observation(observation_id: str, value: float | str = "", unit: str = "",
+                                effective_at: str = "", ref_min: float | None = None,
+                                ref_max: float | None = None) -> str:
+    """Correct a PENDING value the extractor misread (value, unit, reference range or date) to
+    what the form says. ONLY on an explicit instruction from the user in the current message, with
+    the reading they give — never from your own re-reading, and never on approved values (refused).
+    observation_id from list_pending_reviews. value as printed: 6.4, "6,4", "<0.5", "negative";
+    empty arguments are left unchanged. effective_at YYYY-MM-DD: a form has one date, so it moves
+    every value dated by that form. Re-runs the unit conversion and the critical-value check, and
+    keeps the machine's reading in the history. The row stays PENDING; approve separately."""
+    return write_tools.correct_pending_observation(observation_id, value, unit, effective_at,
+                                                   ref_min, ref_max)
+
+
+@mcp.tool(annotations=REJECT)
+@_db_guard
+def reject_pending_observation(observation_id: str, reason: str) -> str:
+    """Remove a PENDING value that isn't on the form, or is a second copy of one. ONLY on an
+    explicit instruction from the user in the current message; a value that is merely misread is
+    fixed with correct_pending_observation instead. reason: the user's, in a few words. A soft
+    delete: the row and the reason stay in the database. Approved values are refused."""
+    return write_tools.reject_pending_observation(observation_id, reason)
 
 
 @mcp.tool(annotations=WRITE_IDEMPOTENT)

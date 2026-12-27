@@ -1,0 +1,14 @@
+# The checks CI runs first (lint and secrets), before a commit instead of after a push.
+# Once per clone:  uvx pre-commit install
+repos:
+  - repo: local
+    hooks:
+      - id: ruff
+        name: ruff check (the version locked in uv.lock, as in CI)
+        entry: uv run --locked --extra dev ruff check
+        language: system
+        types: [python]
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
